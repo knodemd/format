@@ -506,7 +506,9 @@ do not change. This keeps every body readable as Markdown with the current title
 
 When a node is deleted, each node with a `mentions` link to it (other than itself) gets a row in
 `unresolved_links` for the deleted title, so the link comes back if a node with that title is
-created. The links and tags of the deleted node go with it (foreign keys).
+created. The links, tags and properties of the deleted node go with it (foreign keys). From
+schema version 3, the change that deletes it keeps its properties in its `detail` (17.1), so an
+undo or a restore puts them back.
 
 ## 8. Plain text
 
@@ -1077,7 +1079,7 @@ Indexed by `(subject, id)`, `undoes` and `changed_at`. Actions use the naming ru
 |---|---|---|
 | `node.create` | The node | A node is created (with its properties, links and tags) |
 | `node.update` | The node | A node's kind, title, body or tags change. A rename's rewritten bodies (7.4) are part of the same change |
-| `node.delete` | The node | A node is deleted |
+| `node.delete` | The node | A node is deleted. `detail` keeps its properties (below) |
 | `node.restore` | The node | A node is put back to an earlier version, or recovered after a delete (17.5) |
 | `node.purge` | The node | A node and its history are erased (17.7) |
 | `link.create` | The source node | A link is made by hand |
@@ -1095,6 +1097,13 @@ Indexed by `(subject, id)`, `undoes` and `changed_at`. Actions use the naming ru
 
 A reader MUST keep and show actions it does not know. Setting or removing properties alone adds
 no change (5.9): properties carry their own provenance, like links did before this version.
+
+**Properties of deleted nodes.** Every change that deletes nodes (`node.delete`, an `undo` that
+deletes a node it created, an `import` undone) keeps the properties each node had just before,
+in its `detail` under `"properties"`, by node id: `{"properties": {"<node id>": {"<key>":
+"<value>", ...}}}`. A node without properties has no entry, and the key is left out when no
+deleted node had any. A writer adds the entry in the same transaction as the delete. Changes
+written before this rule have no entry: their nodes come back without properties.
 
 A writer at schema version 3 MUST add exactly one `changes` row for each write in this table, in
 the same transaction as the write, and MUST point every `history` and `link_history` row the
@@ -1143,7 +1152,8 @@ before C:
 - **Each node C has a `history` row for.** Its version before C is its latest row with a lower
   `seq` than C's first row for it.
   - C created the node (no earlier row, or the earlier row is a `delete`): U deletes it.
-  - C deleted the node: U creates it again, with the same id, from C's `delete` row.
+  - C deleted the node: U creates it again, with the same id, from C's `delete` row, with
+    the properties C kept for it (17.1), written with the provenance of U.
   - Otherwise: U updates it to its version before C.
   - The rows U adds that put back a version have `restored_from` set to the row they put
     back; a `delete` row added by U has none.
@@ -1180,7 +1190,8 @@ that link to the node (7.4).
 **Recovering a deleted node** is restoring it to its `delete` row. The node keeps its id, so links
 written by id and `[[links]]` waiting for its title come back (7.3). The links other than
 `mentions` that the delete removed (the `delete` rows of `link_history` in the change that deleted
-it) are made again when both nodes exist.
+it) are made again when both nodes exist, and the properties that change kept for it (17.1) are
+written again with the provenance of the restore.
 
 ### 17.6 Who changed what
 
@@ -1213,9 +1224,10 @@ undoes change 42 and was made by Ada.
   `history` or `link_history`, except to purge.
 - **Purge.** A person, never an agent, MAY erase a node and all of its versions for good, for
   example after pasting a secret into it. Purging deletes the node if it exists, its rows in
-  `history`, and the rows of `link_history` where it is the source or the target, and adds a
-  change with action `node.purge` and the node as `subject`, holding no content. The `changes`
-  rows of earlier changes stay: they hold no content. A purged node cannot be restored, and an
+  `history`, and the rows of `link_history` where it is the source or the target, removes its
+  entry from the properties kept in the `detail` of earlier changes (17.1), and adds a change
+  with action `node.purge` and the node as `subject`, holding no content. The `changes` rows of
+  earlier changes stay: they hold no content. A purged node cannot be restored, and an
   undo that would need its versions MUST be refused. From schema version 4, purging a node also
   deletes its attachments and the blobs no one else uses (20.5), its positions, the view of a
   canvas node with its positions and groups, and its folder in `sync/` (21.6); its embedding
