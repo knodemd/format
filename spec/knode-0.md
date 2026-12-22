@@ -466,7 +466,11 @@ A destination resolves to:
 5. otherwise it does not resolve. It is stored in `unresolved_links` with the key of the part
    before the first `#`, or of the whole destination when there is none.
 
-When several nodes qualify in step 2, 3 or 4, as notes of the same name in different folders
+When several nodes qualify in step 2 or 3 and any of them is a `project` node (5.3), only the
+`project` nodes among them count: a project's name is what people and agents mean by it.
+`[[Marketing]]` resolves to the project `Marketing` rather than to an older note of that title.
+
+When several nodes still qualify in step 2, 3 or 4, as notes of the same name in different folders
 do, and the linking node has a `markdown.path`, the destination resolves to the **nearest** of
 them, as Obsidian does: the one whose `markdown.path` folder takes the fewest folders to go up
 and down from the linking node's folder (folders compared by title key; a node without a path is
@@ -901,6 +905,13 @@ implementation knows (for Knode Service, its list of spaces):
    space (with `capture` on), it goes to that space; otherwise to the default space of the
    implementation (for Knode, `default_space` in its configuration). In both cases only if that
    space's `capture.enabled` is `on`.
+
+Within a space, a conversation held in a `project` folder is part of the project that folder holds
+the files of (5.3): the writer makes a `part-of` link from the conversation to the project of the
+most specific `project` folder of that space that matches. A writer MAY make it later, such as
+when a folder is added after its conversations were stored. It MUST NOT make it for a conversation
+that is already `part-of` another node, or whose `link_history` has any `part-of` link from it:
+someone chose otherwise.
 
 A conversation that is not stored MUST NOT leave anything in any space: no node, no property,
 no history row. An implementation MAY keep, outside every space, how far it has read each
