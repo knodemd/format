@@ -1260,8 +1260,9 @@ canvases, whose views belong to their space. The move writes the space it goes t
 ```
 
 `from` and `to` name both spaces by their manifest; `change`, only in the source, is the target's
-`project.move` change; `nodes` lists the moved nodes; `folders` the moved folders; `crossing` the
-links between a moved node and one that stays.
+`project.move` change; `nodes` lists the moved nodes; `folders` the moved folders; `crossing`, only
+in the source, the links between a moved node and one that stays. The target MUST NOT record the
+ids or titles of nodes that stay: whoever reads it may not be allowed to read the source.
 
 **In the target**, every moved node keeps its id and gets:
 
@@ -1284,8 +1285,9 @@ target does not define are copied too. Links waiting for a moved node's title or
 `project` rule naming it, so capture routes their conversations to the target (15.5).
 
 **Links do not cross spaces.** A link between a moved node and a node that stays is not copied.
-A `mentions` link from a moved node becomes an `unresolved_links` row for the staying node's title:
-the author's text stays as written, and links again when the target has a node of that title.
+A `mentions` link from a moved node becomes an `unresolved_links` row for the target as the author
+wrote it (a title, an id or a path), never for a title the body does not have: the text stays as
+written, and links again when the target has that node.
 Every other kind is removed, and listed in `crossing`.
 
 **In the source**, every moved node is deleted as in 7.5, as part of the move: its `history` gets a
@@ -1315,7 +1317,11 @@ back carries those changes instead.
   may read.
 
 A crash between the two transactions of a move or of its undo leaves the nodes in both spaces,
-never in neither. A writer that fails to write the source removes what it wrote in the target.
+never in neither. A writer that fails to write the source removes what it wrote in the target. When
+the target has a `project.move` in effect from the source, and the source has no `project.move` to
+that target with that `change`, or has undone it, the copy in the target is what a crash left: a
+writer that moves the project, or undoes the move, again removes that copy and goes on, unless a
+later change of the target touched its nodes.
 
 ## 18. Typed links and views
 
