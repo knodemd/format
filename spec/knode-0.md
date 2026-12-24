@@ -409,11 +409,18 @@ They are the working state of the program that syncs, not content of the space:
   stops; they note in `sync_dirty` what any writer changes, so the next round sends it.
 - A copy of the package has another life from then on: a program that syncs MUST tell a copy from the
   one it was copied from before it sends anything as that device.
-- Purging a node (17.7) also deletes its rows of `sync_docs`, `sync_left` and `sync_held`, which have
-  its text.
+- Purging a node (17.7) is the one exception, for any writer. It also deletes the node's rows of
+  `sync_docs`, `sync_left`, `sync_held` and `sync_aside`, and those of `sync_members` and
+  `sync_fields` whose `entity` is `node` or `link` and whose `id` is the node, but for the one of
+  `sync_fields` whose `field` is `purged`. They have its text, title, properties and file names.
+- In a space that syncs, where `sync_state` has the row `device`, a program that does not sync SHOULD
+  refuse to purge a node: it can neither tell the other devices nor take the node out of
+  `sync_inbox`, where updates of theirs may have it too.
 
 `sync_aside` says which deleted nodes are the copy this device had of one that was erased for good on
-another device. They are read and restored as any deleted node. Nothing sends them.
+another device. They are read and restored as any deleted node, and a restored one leaves the table.
+Nothing sends them. A program that syncs purges each one 30 days after the news came, which it counts
+in `waited` and `counted` (ms) with its own clock.
 
 How devices exchange changes, and with what keys, is not part of this version of the format.
 
@@ -601,7 +608,8 @@ extracted when the body is written, and is what the full-text index searches.
 
 - Kept: the text of headings, paragraphs, list items, block quotes, table cells, footnote
   definitions, inline code and code blocks; the text of links (the label of a `[[link]]`, or its
-  destination when it has none); the description of images.
+  destination when it has none; of a reference to another space (7.6), its text, or `…` when it has
+  none, never its ids); the description of images.
 - Dropped: Markdown markup, raw HTML, link and image URLs, task list markers, thematic breaks.
 - Each block (paragraph, heading, list item, code block, table row, footnote definition) is one
   line; lines are joined with `\n`. Inside a block, runs of whitespace (including soft and hard
@@ -825,9 +833,14 @@ index and schema version intact. Readers supporting at most schema 4 refuse the 
 
 **Moving to schema version 6.** Migration 6 only adds tables, and changes no row of the others. In a
 space that has changes it leaves the row `residue` in `sync_state`: programs of before this version
-did not write over what they deleted. From this version a writer SHOULD use `PRAGMA secure_delete = ON`,
-and when a node is purged in a space with that row it SHOULD run `VACUUM`, truncate the journal and
-then remove the row, so nothing of the node is left in the files.
+did not write over what they deleted.
+
+From this version a writer SHOULD use `PRAGMA secure_delete = ON`. After every purge, once its
+transaction is committed, it SHOULD rebuild the full-text index
+(`INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild')`), which otherwise keeps words of the deleted
+node, and truncate the journal (`PRAGMA wal_checkpoint(TRUNCATE)`). In a space with the row `residue`
+it SHOULD also run `VACUUM` between the two, and remove the row only when all of it worked. Whatever
+its value, the row says that something is still to be cleared.
 
 When a space is opened:
 
@@ -856,7 +869,7 @@ they are.
 
 | What | Where | Planned |
 |---|---|---|
-| Sync between devices: exchanging Loro updates, and the state of each device | `sync/`, beside `sync/nodes/` (21.2) | v0.4 |
+| How devices exchange changes, and with what keys (what each device keeps is in 5.10) | `sync/`, beside `sync/nodes/` (21.2) | later |
 | Encryption metadata | `manifest.json` and settings | v0.4 |
 | Compaction of old versions | `history` (17.7) | later |
 
@@ -1353,8 +1366,9 @@ undoes change 42 and was made by Ada.
 - **Purge.** A person, never an agent, MAY erase a node and all of its versions for good, for
   example after pasting a secret into it. Purging deletes the node if it exists, its rows in
   `history`, and the rows of `link_history` where it is the source or the target, removes its
-  entry from the properties kept in the `detail` of earlier changes (17.1), and adds a change
-  with action `node.purge` and the node as `subject`, holding no content. The `changes` rows of
+  entry from the properties kept in the `detail` of earlier changes (17.1), empties the `detail` of
+  its `attachment.*` changes, which has file names, and adds a change with action `node.purge` and the
+  node as `subject`, holding no content. The `changes` rows of
   earlier changes stay: they hold no content. A purged node cannot be restored, and an
   undo that would need its versions MUST be refused. From schema version 4, purging a node also
   deletes its attachments and the blobs no one else uses (20.5), its positions, the view of a
@@ -1394,7 +1408,9 @@ ids or titles of nodes that stay: whoever reads it may not be allowed to read th
 
 **In the target**, every moved node keeps its id. The exception is a target that syncs and where a node
 with that id was purged: its other devices would never take it back, so the node gets a new id, the
-moved links to it follow, and `renamed` says so. Every moved node gets:
+moved links to it follow, and `renamed` says so. In the current body and plain text of every moved
+node the old id is replaced by the new one. Its `history` stays as it was written, and a node whose
+body changed this way gets no `loro_docs` row (21.5). Every moved node gets:
 
 - its row of `nodes` (kind, title, body, plain text, `created_at`, `updated_at`, `created_by`,
   `updated_by`), its tags, properties, `unresolved_links` rows and attachments, with their blobs
@@ -1928,7 +1944,8 @@ deleted, so undo and restore can always bring them back. Blobs are removed only 
   `history.body` names, and every file in `blobs/` that has no row and no such reference. It is a
   change with action `blobs.purge`, subject `''` and `{"hashes": [...]}` as `detail`.
 - **Purging a node** (17.7) deletes its `attachments` rows and then removes the blobs that are no
-  longer used, as above, in the same change: whatever was purged must not stay in the package.
+  longer used, as above, in the same change, whose `detail` is then `{"hashes": [...]}`: whatever was
+  purged must not stay in the package.
 
 A purge deletes the rows in one transaction and the files after it commits, so a failed purge
 leaves files with no row, never rows with no file.
