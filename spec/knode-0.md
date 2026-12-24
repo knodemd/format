@@ -185,6 +185,7 @@ Defined keys:
 | `space.icon` | The icon of the space (schema version 3, 15.1) |
 | `capture.enabled` | Whether captured conversations are written to the space (schema version 3, 15.1) |
 | `embedding.model` | The embedding model searches by meaning use (schema version 4, 19.2) |
+| `source.<id>` | A connector that feeds the space, and what the person chose for it (schema version 3, 15.1) |
 | `media.discarded.<node id>` | Files a person chose not to keep from that node, until they are freed (schema version 4, 20.6) |
 
 Keys a reader does not know MUST be kept. Later versions add settings here (section 14).
@@ -791,6 +792,7 @@ Settings live in the `settings` table (5.1). Schema version 3 defines these keys
 | `space.icon` | The icon of the space: one emoji, such as `🌱` | No icon: readers show their default icon |
 | `capture.enabled` | `on` or `off`: whether conversations captured from agents are written to this space at all (15.5) | `on` |
 | `markdown.folder` | A folder, recorded as in 15.3, where the implementation keeps a `.md` file of every node, one way, from the space to the folder ([decision 0006](https://github.com/knodemd/handbook/blob/main/decisions/0006-markdown.md)). Files it did not write there are never changed or removed | No live Markdown folder |
+| `source.<id>` | A connector that brings things into the space on its own, such as a chat app or a mailbox, and what the person chose for it: JSON, as below | Not connected |
 
 - The **name** of a space stays in `manifest.json` (section 2), so a list of spaces can be shown
   without opening each database. Renaming a space rewrites the manifest; it is not a setting.
@@ -802,6 +804,31 @@ Settings live in the `settings` table (5.1). Schema version 3 defines these keys
   doubt, nothing is captured.
 - Every change to a setting is recorded as a change (17.1) with action `settings.set`, the key
   as `subject` and `{"value": ...}` as `detail`.
+
+In `source.<id>`, `<id>` is the id of a source: 1 to 48 lower case letters, digits and `-`, starting
+with a letter, such as `source.apple-mail`. The value is a JSON object:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `on` | boolean | Whether it runs. `false` while the person has it paused |
+| `history` | string | `from-today` or `everything`: what it brings in from before it was connected |
+| `connected_at` | integer | When it was connected (section 3) |
+| `since` | integer | The start of that day in the person's time zone. With `from-today`, nothing older is brought in |
+| `exclude` | array, optional | The chats, folders or channels that are never read, each `{"id", "name"}` |
+| `include` | array, optional | For a source that reads only what the person picks, such as albums: what was picked, each `{"id", "name"}` |
+| `media_max_mb` | integer, optional | The largest photo or file it downloads, in megabytes; `0` for none. When absent, the connector decides |
+
+For example, `source.whatsapp-mac`:
+
+```json
+{"on": true, "history": "from-today", "connected_at": 1798099200000, "since": 1798066800000,
+ "exclude": [{"id": "34600000000-1600000000@g.us", "name": "Family"}]}
+```
+
+- A value a reader does not understand means that the source is off, and is kept as it is. Fields a
+  reader does not know do not make the value unreadable.
+- How far a connector has read, when it last ran and its errors belong to a machine: they MUST NOT be
+  stored in the space. Neither are passwords, tokens or keys.
 
 ### 15.2 folders
 
@@ -1668,24 +1695,30 @@ scale. For a query and a number of results *L* (20 by default):
 2. **Meaning.** The nodes of a search by meaning (19.5), at most 50, in its order. A node's
    meaning rank *m* is its place in this list, from 1.
 3. **Score.** Each node in either list scores `1 / (60 + w) + 1 / (60 + m)`, leaving out the
-   term of a list it is not in.
+   term of a list it is not in. In `hybrid`, the score of a **transcript**, a node of kind
+   `conversation`, `chat` or `email`, is then multiplied by 0.5.
 4. **Order.** Nodes are sorted by score, highest first; equal scores by the better of their two
    ranks, then by node id. The first *L* are the results.
 
 - **Modes.** `words` uses step 1 alone, `meaning` step 2 alone, and `hybrid` both. When the
   space has no model in use, or sqlite-vec cannot be loaded, `hybrid` is `words`, and the
   implementation SHOULD say so to whoever searched.
+- **Transcripts** are long and touch many topics in passing, so they match more queries than the
+  short note that answers them. Halved, one that is first in both lists scores as a note that is
+  first in only one. `words` and `meaning` alone rank them as any node. The three kinds are a closed
+  list: a later version of this document may add one, and a node cannot ask to be weighed.
 - A node that is not embedded yet is found by its words only.
 - **Snippets** come from the full-text search when the node is in its list; otherwise from the
   node's nearest chunk, its text cut to about 16 words around the start.
 - **Several spaces** searched at once are each ranked this way, and the results merged by score.
 - The constants 60 (from [Cormack, Clarke and Büttcher, 2009](https://doi.org/10.1145/1571941.1572114)),
-  50 and 100 are part of the recommendation, so implementations rank the same; an implementation
-  MAY expose them as settings for experiments.
+  50 and 100, the weight 0.5 and the kinds it applies to are part of the recommendation, so
+  implementations rank the same; an implementation MAY expose them as settings for experiments.
 
 For example, with *L* = 3, a words list (A, B, C) and a meaning list (C, A, D) give A
 1/61 + 1/62 = 0.03252, C 1/63 + 1/61 = 0.03227, B 1/62 = 0.01613 and D 1/63 = 0.01587: the
 results are A, C and B. A node found both ways comes before one found only one way.
+If A is a `chat`, it scores 0.03252 × 0.5 = 0.01626, and the results are C, A and B.
 
 ## 20. Attachments
 
