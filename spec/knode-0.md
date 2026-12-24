@@ -515,6 +515,61 @@ created. The links, tags and properties of the deleted node go with it (foreign 
 schema version 3, the change that deletes it keeps its properties in its `detail` (17.1), so an
 undo or a restore puts them back.
 
+### 7.6 References to other spaces
+
+Links do not cross spaces: every row of `links` is between two nodes of this `knode.db`. A body may
+still point at a node of another space, with a **reference**:
+
+```
+[[knode:<space id>/<node id>|text]]
+```
+
+- `<space id>` is the `id` of the other space's `manifest.json` and `<node id>` the id of the node
+  there, both ULIDs. A reader accepts them in lower case; a writer uses upper case. In a table the
+  bar is escaped, `\|`, as in any `[[link]]`.
+- `text` is what the author wrote. A writer never puts there the title of the target or the name of
+  its space unless the author wrote them: the body of a shared space is read by people who may not
+  read the other one. A reference without text is shown as `…`.
+- The kind of a reference is `refers-to`. The name is reserved: a space does not define it (18.1),
+  and it is not a row of `link_kinds`.
+
+**It is only text.** A reference makes no row in `links` or in `unresolved_links`, and steps 2 to 4 of
+7.1 skip it. Its target may be on no device of the reader, so a missing one is not an error. It
+travels, merges and has history as the body does. Renaming or deleting the target changes nothing in
+the body, and nothing is written in the other space: it has no backlink. Its plain text (section 8)
+is `text`, without the ids, inside code too.
+
+**Writing.** People and agents write `[[Space name:Title]]`, or `[[Space name:<node id>|text]]`. When a
+writer adds one to a body, it is stored as a reference if
+
+1. the destination resolves to nothing in this space (7.2) and is not the name of an attachment of the
+   node: a title with a colon wins; and
+2. reading it as a space name and a title, at each of its colons, it names exactly one node in all the
+   other spaces that the one who writes may read on this device. Names and titles are compared by
+   title key; a title with a `#` that names no node is tried again without what follows it.
+
+The text is what follows the bar, or else the title as it was typed. When the destination names no
+node or several, it stays as typed, a `[[link]]` as any other. So does one that the body had before
+the change: another writer, who may read other spaces, left it so.
+
+**Reading.** A reference is resolved each time it is read, for one reader, against the spaces that
+reader may read on this device: a person, every space there; an agent, those where its level is `read`
+or `write` (section 16). It resolves when the space with that id is one of them and has the node.
+Then the reader may be shown the current title, the space, and a way to go there.
+
+When it does not resolve, the reader is shown `text` alone, unlinked, and nothing tells why: no access,
+a deleted node, an unknown id and a space that is not on the device look the same. For an agent this
+holds for everything Knode answers, such as bodies, history, search results, exports and errors, and
+the ids are left out as well. A Loro document (section 21) has them, so agents are not given its updates.
+
+An agent that writes back a body in which references were hidden from it does not remove them. Where
+their text is still in the new body, between the same text as before, the writer that stores the body
+puts the references back.
+
+**Exporting** to Markdown writes the references the one who exports can follow as they are stored, and
+only the text of the others. A live Markdown folder (`markdown.folder`, 15.1), which may be read back,
+has all of them as they are stored.
+
 ## 8. Plain text
 
 `nodes.plain` is the text of the body as a person reads it, without Markdown syntax. It is
@@ -1380,6 +1435,8 @@ Rules:
 - **Only known kinds are written.** From schema version 4, a writer MUST NOT create a link whose
   kind is neither built in nor in `link_kinds`. A reader MUST keep links of kinds it does not
   know, and shows them by their name.
+- **`refers-to` is reserved** for references to other spaces (7.6), which live in the body. A writer
+  MUST NOT define it or create a link with it.
 - **Symmetric kinds** read the same from both nodes, with `label`; `inverse_label` is ignored.
   Asked to link B to A with a symmetric kind when A is already linked to B with it, a writer
   SHOULD treat the link as already there.
