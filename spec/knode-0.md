@@ -805,8 +805,8 @@ Settings live in the `settings` table (5.1). Schema version 3 defines these keys
 - Every change to a setting is recorded as a change (17.1) with action `settings.set`, the key
   as `subject` and `{"value": ...}` as `detail`.
 
-In `source.<id>`, `<id>` is the id of a source: lower case letters, digits and `-`, starting with a
-letter, such as `source.apple-mail`. The value is a JSON object:
+In `source.<id>`, `<id>` is the id of a source: 1 to 48 lower case letters, digits and `-`, starting
+with a letter, such as `source.apple-mail`. The value is a JSON object:
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -818,11 +818,11 @@ letter, such as `source.apple-mail`. The value is a JSON object:
 | `include` | array, optional | For a source that reads only what the person picks, such as albums: what was picked, each `{"id", "name"}` |
 | `media_max_mb` | integer, optional | The largest photo or file it downloads, in megabytes; `0` for none. When absent, the connector decides |
 
-For example, `source.whatsapp`:
+For example, `source.whatsapp-mac`:
 
 ```json
 {"on": true, "history": "from-today", "connected_at": 1798099200000, "since": 1798066800000,
- "exclude": [{"id": "chat-12", "name": "Family"}]}
+ "exclude": [{"id": "34600000000-1600000000@g.us", "name": "Family"}]}
 ```
 
 - A value a reader does not understand means that the source is off, and is kept as it is. Fields a
