@@ -1640,16 +1640,22 @@ nearest chunks are found in the model's vector table, joined to their chunks, an
 ranked by its nearest chunk:
 
 ```sql
-WITH hits AS (
+WITH hits AS MATERIALIZED (
     SELECT rowid, distance FROM embedding_vectors_1
     WHERE embedding MATCH ?1 AND k = 100
 )
 SELECT c.node_id, min(hits.distance) AS distance
-FROM hits JOIN embedding_chunks c ON c.id = hits.rowid AND c.model_id = 1
+FROM hits CROSS JOIN embedding_chunks c ON c.id = hits.rowid AND +c.model_id = 1
 GROUP BY c.node_id
 ORDER BY distance, c.node_id
 LIMIT 50;
 ```
+
+`MATERIALIZED`, `CROSS JOIN` and the `+` change no result. They keep SQLite from running the vector
+search once for each chunk, or going through every chunk of the model, in a large space.
+
+An implementation MAY find the nearest chunks another way, such as with the vectors in memory in a
+smaller form, if it finds nearly the same ones. It MUST NOT keep that form in the vector table.
 
 ### 19.6 Hybrid search (recommended)
 
