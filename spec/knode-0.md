@@ -519,8 +519,8 @@ node, and the row is deleted. The link's `created_by` is the provenance of the c
 the title appear.
 
 In the same way, when a node's `markdown.path` is set, every row whose `target_key` is the path
-key of that path, or of any ending of it that still has a `/`, each with or without `.md`,
-becomes a `mentions` link to the node: setting `Work/Projects/Plan.md` resolves rows waiting for
+key of that path, or of any ending of it that still has a `/`, each with or without `.md` and with
+or without a leading `/` or `./`, becomes a `mentions` link to the node: setting `Work/Projects/Plan.md` resolves rows waiting for
 `work/projects/plan`, `projects/plan` and `projects/plan.md`.
 
 Since which node is nearest depends on paths (7.2), setting a node's `markdown.path` also
