@@ -410,7 +410,7 @@ They are the working state of the program that syncs, not content of the space:
 - A copy of the package has another life from then on: a program that syncs MUST tell a copy from the
   one it was copied from before it sends anything as that device.
 - Purging a node (17.7) is the one exception, for any writer. It also deletes the node's rows of
-  `sync_docs`, `sync_left`, `sync_held` and `sync_aside`, and those of `sync_members` and
+  `sync_docs`, `sync_left`, `sync_unnamed`, `sync_held` and `sync_aside`, and those of `sync_members` and
   `sync_fields` whose `entity` is `node` or `link` and whose `id` is the node, but for the one of
   `sync_fields` whose `field` is `purged`. They have its text, title, properties and file names.
 - In a space that syncs, where `sync_state` has the row `device`, a program that does not sync SHOULD
@@ -2606,6 +2606,18 @@ CREATE TABLE sync_left (
     PRIMARY KEY (node_id, clock, device)
 ) STRICT;
 
+-- The documents as they were before they got other names for what a server lost: if it has it all
+-- after all, from a newer backup, those names go away. `ends` is how far each peer went in the
+-- document with the new names.
+CREATE TABLE sync_unnamed (
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  TEXT NOT NULL,
+    ends    BLOB NOT NULL,
+    doc     BLOB NOT NULL,
+    PRIMARY KEY (node_id, clock, device)
+) STRICT;
+
 -- The deleted notes that are the copy this device had of one erased for good on another. They are
 -- of this device only, whether it syncs or not. `at` is when the news came, and `unseen` whether
 -- the person wrote in it and has still to be told.
@@ -2657,11 +2669,13 @@ CREATE TABLE sync_inbox (
 ) STRICT;
 
 -- Changes of texts that build on others that are not here, taken out of an update so the rest of it
--- could be applied. `clock` and `device` name the document, `signer` is the device that sent them
--- and `at` is when they came. `due` says that the document changed since they were tried.
+-- could be applied. `clock` and `device` name the document, `signer` is the device that sent them,
+-- `seq` is the number of its update and `at` is when they came. `due` says that the document changed
+-- since they were tried.
 CREATE TABLE sync_held (
     n       INTEGER PRIMARY KEY,
     signer  TEXT NOT NULL,
+    seq     INTEGER NOT NULL DEFAULT 0,
     node_id TEXT NOT NULL,
     clock   INTEGER NOT NULL,
     device  TEXT NOT NULL,

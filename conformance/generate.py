@@ -414,6 +414,14 @@ def fill_6(space):
         for table in ("sync_docs", "sync_left"):
             space.insert(table, node_id=id, edited=1, doc=b"not a document", **named)
         space.insert(
+            "sync_unnamed",
+            node_id=id,
+            clock=1,
+            device="ada/mac",
+            ends=b"not an end",
+            doc=b"not a document",
+        )
+        space.insert(
             "sync_held",
             signer="ada/mac",
             node_id=id,
