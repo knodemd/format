@@ -1363,7 +1363,9 @@ source keeps everything needed to put it back. Its attachments and its folder in
 for any deleted node. The moved folders are removed.
 
 **Before moving**, a writer MUST refuse when the target has a node with the id of a node that
-moves, or the history of one whose last row is not the `delete` of a `project.move`. In that one
+moves, or the history of one whose last row is not the `delete` of a `project.move`, or of a
+`node.delete` whose `detail` has `moved` set to `true`, which is how another device of a space that
+syncs hears of a move. In that one
 case the node is coming back to a space it was moved from: its old rows of `history`,
 `link_history` and `attachments` there are replaced by the ones it brings, which include them.
 A node deleted in the source by a `project.move` MUST NOT be restored there (17.5): it lives on in
