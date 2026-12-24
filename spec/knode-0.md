@@ -128,7 +128,7 @@ PRAGMA foreign_keys = ON;    -- deleting a node removes its links and tags
 and SHOULD use `PRAGMA synchronous = NORMAL` and a busy timeout of a few seconds.
 
 **Schema version.** SQLite's `PRAGMA user_version` holds the schema version of the database:
-`5` for the schema in this document. See section 13.
+`6` for the schema in this document. See section 13.
 
 **Text** is UTF-8. **Booleans** are not used. All tables except the virtual tables (the
 full-text index, and from schema version 4 the vector tables of 19.4 and the tables sqlite-vec
@@ -165,6 +165,7 @@ makes for them) are `STRICT`.
 | `attachments` | Which node uses which file, under which name (schema version 4, 20.3) |
 | `loro_docs` | The version of each Loro document that a body holds (schema version 4, 21.3) |
 | `loro_peers` | Who each Loro peer is (schema version 4, 21.3) |
+| `sync_*` | What this copy of the space keeps to sync with others (schema version 6, 5.10) |
 
 The full SQL is in the [appendix](#appendix-the-schema). A writer MUST create exactly that schema
 for the schema version it writes; the vector tables of schema version 4 are added later, as 19.4
@@ -394,6 +395,35 @@ the node was written from it in `markdown.written`. A writer SHOULD NOT write th
 a reader MAY use `markdown.id` to match the files of such a copy to its nodes. The values of
 `markdown.*` keys are not written to the `properties` of an exported file.
 
+### 5.10 The tables of sync
+
+From schema version 6, the tables whose name starts with `sync_` are what this copy of the space
+needs to sync with others: which device it is, what it has merged, and what it has still to send.
+They are the working state of the program that syncs, not content of the space:
+
+- A reader ignores them. Everything a person wrote is in the other tables.
+- They are empty in a space that never synced, but for one row of `sync_state` that a migration may
+  leave (section 13).
+- A writer that does not sync MUST NOT change their rows or the triggers whose name starts with
+  `sync_`. A program that syncs makes those triggers when sync is set up and drops them when it
+  stops; they note in `sync_dirty` what any writer changes, so the next round sends it.
+- A copy of the package has another life from then on: a program that syncs MUST tell a copy from the
+  one it was copied from before it sends anything as that device.
+- Purging a node (17.7) is the one exception, for any writer. It also deletes the node's rows of
+  `sync_docs`, `sync_left`, `sync_held` and `sync_aside`, and those of `sync_members` and
+  `sync_fields` whose `entity` is `node` or `link` and whose `id` is the node, but for the one of
+  `sync_fields` whose `field` is `purged`. They have its text, title, properties and file names.
+- In a space that syncs, where `sync_state` has the row `device`, a program that does not sync SHOULD
+  refuse to purge a node: it can neither tell the other devices nor take the node out of
+  `sync_inbox`, where updates of theirs may have it too.
+
+`sync_aside` says which deleted nodes are the copy this device had of one that was erased for good on
+another device. They are read and restored as any deleted node, and a restored one leaves the table.
+Nothing sends them. A program that syncs purges each one 30 days after the news came, which it counts
+in `waited` and `counted` (ms) with its own clock.
+
+How devices exchange changes, and with what keys, is not part of this version of the format.
+
 ## 6. Markdown
 
 The body of every node is Markdown, stored as text in `nodes.body`. The dialect is:
@@ -516,6 +546,61 @@ created. The links, tags and properties of the deleted node go with it (foreign 
 schema version 3, the change that deletes it keeps its properties in its `detail` (17.1), so an
 undo or a restore puts them back.
 
+### 7.6 References to other spaces
+
+Links do not cross spaces: every row of `links` is between two nodes of this `knode.db`. A body may
+still point at a node of another space, with a **reference**:
+
+```
+[[knode:<space id>/<node id>|text]]
+```
+
+- `<space id>` is the `id` of the other space's `manifest.json` and `<node id>` the id of the node
+  there, both ULIDs. A reader accepts them in lower case; a writer uses upper case. In a table the
+  bar is escaped, `\|`, as in any `[[link]]`.
+- `text` is what the author wrote. A writer never puts there the title of the target or the name of
+  its space unless the author wrote them: the body of a shared space is read by people who may not
+  read the other one. A reference without text is shown as `…`.
+- The kind of a reference is `refers-to`. The name is reserved: a space does not define it (18.1),
+  and it is not a row of `link_kinds`.
+
+**It is only text.** A reference makes no row in `links` or in `unresolved_links`, and steps 2 to 4 of
+7.1 skip it. Its target may be on no device of the reader, so a missing one is not an error. It
+travels, merges and has history as the body does. Renaming or deleting the target changes nothing in
+the body, and nothing is written in the other space: it has no backlink. Its plain text (section 8)
+is `text`, without the ids, inside code too.
+
+**Writing.** People and agents write `[[Space name:Title]]`, or `[[Space name:<node id>|text]]`. When a
+writer adds one to a body, it is stored as a reference if
+
+1. the destination resolves to nothing in this space (7.2) and is not the name of an attachment of the
+   node: a title with a colon wins; and
+2. reading it as a space name and a title, at each of its colons, it names exactly one node in all the
+   other spaces that the one who writes may read on this device. Names and titles are compared by
+   title key; a title with a `#` that names no node is tried again without what follows it.
+
+The text is what follows the bar, or else the title as it was typed. When the destination names no
+node or several, it stays as typed, a `[[link]]` as any other. So does one that the body had before
+the change: another writer, who may read other spaces, left it so.
+
+**Reading.** A reference is resolved each time it is read, for one reader, against the spaces that
+reader may read on this device: a person, every space there; an agent, those where its level is `read`
+or `write` (section 16). It resolves when the space with that id is one of them and has the node.
+Then the reader may be shown the current title, the space, and a way to go there.
+
+When it does not resolve, the reader is shown `text` alone, unlinked, and nothing tells why: no access,
+a deleted node, an unknown id and a space that is not on the device look the same. For an agent this
+holds for everything Knode answers, such as bodies, history, search results, exports and errors, and
+the ids are left out as well. A Loro document (section 21) has them, so agents are not given its updates.
+
+An agent that writes back a body in which references were hidden from it does not remove them. Where
+their text is still in the new body, between the same text as before, the writer that stores the body
+puts the references back.
+
+**Exporting** to Markdown writes the references the one who exports can follow as they are stored, and
+only the text of the others. A live Markdown folder (`markdown.folder`, 15.1), which may be read back,
+has all of them as they are stored.
+
 ## 8. Plain text
 
 `nodes.plain` is the text of the body as a person reads it, without Markdown syntax. It is
@@ -523,7 +608,8 @@ extracted when the body is written, and is what the full-text index searches.
 
 - Kept: the text of headings, paragraphs, list items, block quotes, table cells, footnote
   definitions, inline code and code blocks; the text of links (the label of a `[[link]]`, or its
-  destination when it has none); the description of images.
+  destination when it has none; of a reference to another space (7.6), its text, or `…` when it has
+  none, never its ids); the description of images.
 - Dropped: Markdown markup, raw HTML, link and image URLs, task list markers, thematic breaks.
 - Each block (paragraph, heading, list item, code block, table row, footnote definition) is one
   line; lines are joined with `\n`. Inside a block, runs of whitespace (including soft and hard
@@ -695,13 +781,14 @@ Two numbers describe a space:
   specification. It changes only when a reader of the old version could not safely read the
   new one. This document is format `0`.
 - **The schema version**, `PRAGMA user_version` of `knode.db`: how many migrations have run.
-  This document describes schema version `5`.
+  This document describes schema version `6`.
 
 **Migrations** are numbered from 1. Migration *n* takes the database from schema version *n − 1*
 to *n*. Version 0 is an empty database; migration 1 creates the tables of version 1, migration 2
 adds `properties`, migration 3 adds settings, folders, agents, grants and changes, and migration 4
 adds link kinds, views, embeddings, attachments and Loro documents. Migration 5 extends the
-search index with imported Markdown paths. All are in the appendix.
+search index with imported Markdown paths, and migration 6 adds the tables of sync. All are in the
+appendix.
 
 | Migration | Schema version | What it does |
 |---|---|---|
@@ -710,6 +797,7 @@ search index with imported Markdown paths. All are in the appendix.
 | 3 | 3 | Adds `folders` (15), `agents`, `agent_keys` and `grants` (16), `changes` and `link_history`, and `change_id` and `restored_from` to `history` (17). Makes every existing version a change of its own |
 | 4 | 4 | Adds `link_kinds`, `views`, `positions` and `view_groups` (18), `embedding_models` and `embedding_chunks` (19), `blobs` and `attachments` (20), `loro_docs` and `loro_peers` (21), and the triggers `embedding_chunks_stale` and `loro_docs_body`. Changes no data |
 | 5 | 5 | Rebuilds the derived full-text index with `markdown.path`, adds the `nodes_fts_content` view and path triggers. Changes no notes, metadata or history |
+| 6 | 6 | Adds the tables of sync (5.10). Changes no notes, metadata or history |
 
 **Moving to schema version 3.** Migration 3 only adds, as the rules below require:
 
@@ -743,6 +831,17 @@ properties, provenance and history are unchanged; existing paths become searchab
 The rebuild and trigger changes run in the migration transaction, so a failure leaves the old
 index and schema version intact. Readers supporting at most schema 4 refuse the upgraded space.
 
+**Moving to schema version 6.** Migration 6 only adds tables, and changes no row of the others. In a
+space that has changes it leaves the row `residue` in `sync_state`: programs of before this version
+did not write over what they deleted.
+
+From this version a writer SHOULD use `PRAGMA secure_delete = ON`. After every purge, once its
+transaction is committed, it SHOULD rebuild the full-text index
+(`INSERT INTO nodes_fts (nodes_fts) VALUES ('rebuild')`), which otherwise keeps words of the deleted
+node, and truncate the journal (`PRAGMA wal_checkpoint(TRUNCATE)`). In a space with the row `residue`
+it SHOULD also run `VACUUM` between the two, and remove the row only when all of it worked. Whatever
+its value, the row says that something is still to be cleared.
+
 When a space is opened:
 
 1. If `format` is not supported, refuse to open it.
@@ -770,7 +869,7 @@ they are.
 
 | What | Where | Planned |
 |---|---|---|
-| Sync between devices: exchanging Loro updates, and the state of each device | `sync/`, beside `sync/nodes/` (21.2) | v0.4 |
+| How devices exchange changes, and with what keys (what each device keeps is in 5.10) | `sync/`, beside `sync/nodes/` (21.2) | later |
 | Encryption metadata | `manifest.json` and settings | v0.4 |
 | Compaction of old versions | `history` (17.7) | later |
 
@@ -1267,8 +1366,9 @@ undoes change 42 and was made by Ada.
 - **Purge.** A person, never an agent, MAY erase a node and all of its versions for good, for
   example after pasting a secret into it. Purging deletes the node if it exists, its rows in
   `history`, and the rows of `link_history` where it is the source or the target, removes its
-  entry from the properties kept in the `detail` of earlier changes (17.1), and adds a change
-  with action `node.purge` and the node as `subject`, holding no content. The `changes` rows of
+  entry from the properties kept in the `detail` of earlier changes (17.1), empties the `detail` of
+  its `attachment.*` changes, which has file names, and adds a change with action `node.purge` and the
+  node as `subject`, holding no content. The `changes` rows of
   earlier changes stay: they hold no content. A purged node cannot be restored, and an
   undo that would need its versions MUST be refused. From schema version 4, purging a node also
   deletes its attachments and the blobs no one else uses (20.5), its positions, the view of a
@@ -1292,6 +1392,7 @@ canvases, whose views belong to their space. The move writes the space it goes t
   "to": { "id": "01K9…", "name": "Acme team" },
   "change": 41,
   "nodes": ["01M5…", "01M6…"],
+  "renamed": { "01M6…": "01MA…" },
   "folders": ["01M7…"],
   "crossing": [{ "from": "01M5…", "from_title": "Acme", "kind": "part-of",
                  "to": "01M2…", "to_title": "Clients", "from_moves": true }]
@@ -1299,11 +1400,17 @@ canvases, whose views belong to their space. The move writes the space it goes t
 ```
 
 `from` and `to` name both spaces by their manifest; `change`, only in the source, is the target's
-`project.move` change; `nodes` lists the moved nodes; `folders` the moved folders; `crossing`, only
+`project.move` change; `nodes` lists the moved nodes, by the ids they have in the space with the change;
+`renamed`, absent when empty, the nodes that got another id in the target, by the one they had in the
+source; `folders` the moved folders; `crossing`, only
 in the source, the links between a moved node and one that stays. The target MUST NOT record the
 ids or titles of nodes that stay: whoever reads it may not be allowed to read the source.
 
-**In the target**, every moved node keeps its id and gets:
+**In the target**, every moved node keeps its id. The exception is a target that syncs and where a node
+with that id was purged: its other devices would never take it back, so the node gets a new id, the
+moved links to it follow, and `renamed` says so. In the current body and plain text of every moved
+node the old id is replaced by the new one. Its `history` stays as it was written, and a node whose
+body changed this way gets no `loro_docs` row (21.5). Every moved node gets:
 
 - its row of `nodes` (kind, title, body, plain text, `created_at`, `updated_at`, `created_by`,
   `updated_by`), its tags, properties, `unresolved_links` rows and attachments, with their blobs
@@ -1335,7 +1442,9 @@ source keeps everything needed to put it back. Its attachments and its folder in
 for any deleted node. The moved folders are removed.
 
 **Before moving**, a writer MUST refuse when the target has a node with the id of a node that
-moves, or the history of one whose last row is not the `delete` of a `project.move`. In that one
+moves, or the history of one whose last row is not the `delete` of a `project.move`, or of a
+`node.delete` whose `detail` has `moved` set to `true`, which is how another device of a space that
+syncs hears of a move. In that one
 case the node is coming back to a space it was moved from: its old rows of `history`,
 `link_history` and `attachments` there are replaced by the ones it brings, which include them.
 A node deleted in the source by a `project.move` MUST NOT be restored there (17.5): it lives on in
@@ -1407,6 +1516,8 @@ Rules:
 - **Only known kinds are written.** From schema version 4, a writer MUST NOT create a link whose
   kind is neither built in nor in `link_kinds`. A reader MUST keep links of kinds it does not
   know, and shows them by their name.
+- **`refers-to` is reserved** for references to other spaces (7.6), which live in the body. A writer
+  MUST NOT define it or create a link with it.
 - **Symmetric kinds** read the same from both nodes, with `label`; `inverse_label` is ignored.
   Asked to link B to A with a symmetric kind when A is already linked to B with it, a writer
   SHOULD treat the link as already there.
@@ -1833,7 +1944,8 @@ deleted, so undo and restore can always bring them back. Blobs are removed only 
   `history.body` names, and every file in `blobs/` that has no row and no such reference. It is a
   change with action `blobs.purge`, subject `''` and `{"hashes": [...]}` as `detail`.
 - **Purging a node** (17.7) deletes its `attachments` rows and then removes the blobs that are no
-  longer used, as above, in the same change: whatever was purged must not stay in the package.
+  longer used, as above, in the same change, whose `detail` is then `{"hashes": [...]}`: whatever was
+  purged must not stay in the package.
 
 A purge deletes the rows in one transaction and the files after it commits, so a failed purge
 leaves files with no row, never rows with no file.
@@ -1994,7 +2106,7 @@ are rewritten, in a migration.
 
 ## Appendix: the schema
 
-Schema version 5: migrations 1, 2, 3, 4 and 5, in order, exactly as written here.
+Schema version 6: migrations 1 to 6, in order, exactly as written here.
 
 Migration 1:
 
@@ -2420,4 +2532,152 @@ WHEN old.key = 'markdown.path' OR new.key = 'markdown.path' BEGIN
     SELECT seq, title, plain, markdown_path FROM nodes_fts_content
     WHERE id IN (old.node_id, new.node_id);
 END;
+```
+
+Migration 6:
+
+```sql
+-- Schema version 6: what a device keeps to sync a space with the person's other devices.
+-- Empty until sync is set up for the space, which also makes the triggers of sync-triggers.sql.
+
+-- Small values: `device` (this device's id, present only when sync is set up), `clock`, `seq`...
+CREATE TABLE sync_state (
+    key   TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- A space of before this version did not write over what it deleted: the first note erased for good
+-- compacts the database, which leaves nothing of it.
+INSERT INTO sync_state (key, value) SELECT 'residue', '1' WHERE EXISTS (SELECT 1 FROM changes);
+
+-- Every device that ever wrote, and the last of its updates applied here.
+CREATE TABLE sync_devices (
+    id      INTEGER PRIMARY KEY,
+    device  TEXT NOT NULL UNIQUE,
+    applied INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+-- Last-writer-wins values. A NULL value is a removal.
+CREATE TABLE sync_fields (
+    entity TEXT NOT NULL,
+    id     TEXT NOT NULL,
+    field  TEXT NOT NULL,
+    value  TEXT,
+    clock  INTEGER NOT NULL,
+    device INTEGER NOT NULL REFERENCES sync_devices (id),
+    PRIMARY KEY (entity, id, field)
+) STRICT, WITHOUT ROWID;
+
+-- Sets. A member is present while some device's last add is newer than the add of that device
+-- the removals had seen.
+CREATE TABLE sync_members (
+    entity  TEXT NOT NULL,
+    id      TEXT NOT NULL,
+    member  TEXT NOT NULL,
+    device  INTEGER NOT NULL REFERENCES sync_devices (id),
+    added   INTEGER NOT NULL DEFAULT 0,
+    removed INTEGER NOT NULL DEFAULT 0,
+    value   TEXT,
+    PRIMARY KEY (entity, id, member, device)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX sync_members_target ON sync_members (substr(member, -26)) WHERE entity = 'link';
+
+-- The Loro documents of each node's body, kept after the node is deleted. `clock` and `device`
+-- name a document. A node has more than one only when two copies of it were written apart before
+-- they met: its text is that of the one edited last.
+CREATE TABLE sync_docs (
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  INTEGER NOT NULL REFERENCES sync_devices (id),
+    edited  INTEGER NOT NULL,
+    doc     BLOB NOT NULL,
+    PRIMARY KEY (node_id, clock, device)
+) STRICT;
+
+-- The documents of each note as they were when sync stopped, until the note goes in again: what
+-- was written since is an edit of them.
+CREATE TABLE sync_left (
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  INTEGER NOT NULL REFERENCES sync_devices (id),
+    edited  INTEGER NOT NULL,
+    doc     BLOB NOT NULL,
+    PRIMARY KEY (node_id, clock, device)
+) STRICT;
+
+-- The deleted notes that are the copy this device had of one erased for good on another. They are
+-- of this device only, whether it syncs or not. `at` is when the news came, and `unseen` whether
+-- the person wrote in it and has still to be told.
+CREATE TABLE sync_aside (
+    node_id TEXT PRIMARY KEY NOT NULL,
+    at      INTEGER NOT NULL,
+    unseen  INTEGER NOT NULL,
+    waited  INTEGER NOT NULL,
+    counted INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- What the space had before sync and is not in the replicated state yet.
+CREATE TABLE sync_base (
+    n      INTEGER PRIMARY KEY,
+    entity TEXT NOT NULL,
+    id     TEXT NOT NULL,
+    UNIQUE (entity, id)
+) STRICT;
+
+-- What changed here since the last capture.
+CREATE TABLE sync_dirty (
+    entity TEXT NOT NULL,
+    id     TEXT NOT NULL,
+    PRIMARY KEY (entity, id)
+) STRICT, WITHOUT ROWID;
+
+-- The name every device knows a change by.
+CREATE TABLE sync_changes (
+    uid       TEXT PRIMARY KEY NOT NULL,
+    change_id INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX sync_changes_change ON sync_changes (change_id);
+
+-- Sealed updates of this device no carrier has taken yet.
+CREATE TABLE sync_outbox (
+    seq       INTEGER PRIMARY KEY,
+    epoch     INTEGER NOT NULL,
+    ct        BLOB NOT NULL,
+    signature BLOB NOT NULL
+) STRICT;
+
+-- Verified updates waiting for another one that has not arrived.
+CREATE TABLE sync_inbox (
+    device  TEXT NOT NULL,
+    seq     INTEGER NOT NULL,
+    payload BLOB NOT NULL,
+    PRIMARY KEY (device, seq)
+) STRICT;
+
+-- Changes of texts that build on others that are not here, taken out of an update so the rest of it
+-- could be applied. `clock` and `device` name the document, `signer` is the device that sent them
+-- and `at` is when they came. `due` says that the document changed since they were tried.
+CREATE TABLE sync_held (
+    n       INTEGER PRIMARY KEY,
+    signer  TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  TEXT NOT NULL,
+    edited  INTEGER NOT NULL,
+    data    BLOB NOT NULL,
+    at      INTEGER NOT NULL,
+    due     INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE INDEX sync_held_node ON sync_held (node_id);
+CREATE INDEX sync_held_signer ON sync_held (signer);
+CREATE INDEX sync_held_at ON sync_held (at);
+CREATE INDEX sync_held_due ON sync_held (n) WHERE due = 1;
+
+-- Blobs a carrier is known to have.
+CREATE TABLE sync_blobs (
+    hash TEXT PRIMARY KEY NOT NULL
+) STRICT, WITHOUT ROWID;
 ```

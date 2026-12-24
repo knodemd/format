@@ -307,6 +307,8 @@ def fill(space):
         fill_3(space)
     if v >= 4:
         fill_4(space)
+    if v >= 6:
+        fill_6(space)
 
 
 def fill_3(space):
@@ -391,6 +393,36 @@ def fill_4(space):
     original = space.blob(ORIGINAL, "text/plain")
     waiting = dict(name="beds.txt", hash=original, size=len(ORIGINAL), at=space.now)
     space.insert("settings", key=f"media.discarded.{BOARD}", value=json_text([waiting]))
+
+
+def fill_6(space):
+    """What stopping sync leaves of a node, and something of another one that has to stay."""
+    space.insert("sync_devices", id=1, device="ada/mac", applied=2)
+    named = dict(clock=1, device=1)
+    for id, title in ((ROADMAP, "Roadmap"), (GUIDE, "How we ship")):
+        space.insert(
+            "sync_fields",
+            entity="node",
+            id=id,
+            field="title",
+            value=json_text({"v": title, "at": T0}),
+            **named,
+        )
+        space.insert(
+            "sync_members", entity="node", id=id, member="tag:beds", device=1, added=1, removed=0
+        )
+        for table in ("sync_docs", "sync_left"):
+            space.insert(table, node_id=id, edited=1, doc=b"not a document", **named)
+        space.insert(
+            "sync_held",
+            signer="ada/mac",
+            node_id=id,
+            clock=1,
+            device="ada/mac",
+            edited=1,
+            data=b"not a change",
+            at=T0,
+        )
 
 
 def unknown(space):
