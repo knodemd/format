@@ -1055,6 +1055,12 @@
     "INTEGER",
     1,
     0
+   ],
+   [
+    "due",
+    "INTEGER",
+    1,
+    0
    ]
   ],
   "sync_inbox": [
@@ -1398,7 +1404,10 @@
   "positions_node",
   "properties_key_value",
   "sync_changes_change",
+  "sync_held_at",
+  "sync_held_due",
   "sync_held_node",
+  "sync_held_signer",
   "sync_members_target",
   "tags_tag",
   "unresolved_links_target",
