@@ -14,11 +14,12 @@ Anyone can read and write `.knode` files. Only Knode may change the format and s
 |---|---|
 | [`spec/`](spec) | The specification, versioned: [version 0](spec/knode-0.md) |
 | [`examples/`](examples) | Example spaces, to test an implementation against |
+| [`conformance/`](conformance) | The conformance suite: spaces and expected results, to prove that an implementation in any language reads and writes `.knode` |
 
 ## Status
 
 Version 0 is a draft: read the [specification](spec/knode-0.md). It is frozen as 1.0 before
-Knode's public beta; until then it can change.
+Knode's public beta; until then it can change. The rules and open questions of 1.0 are [proposed here](spec/freeze-1.0.md).
 Follow the [roadmap](https://github.com/knodemd/handbook/blob/main/06-roadmap.md).
 
 ## Implementations
