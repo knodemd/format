@@ -37,7 +37,7 @@ Ties are broken by the name of the device (1.1), and then by the value.
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
 the link goes to the oldest node, by creation date and then by id (without sync, by the order they
-were made in).
+were made in). So when sync starts in a space, the links it had to a title used twice are made again.
 
 An undo, a restore or moving a project is new writes, and travels like any other.
 
@@ -195,6 +195,17 @@ Entity  0 node, 1 link, 2 link kind, 3 view, 4 folder, 5 setting, 6 space
 `at` is ms since 1970, a `device` is an index in `devices`, `detail` is a JSON object and `data` is a Loro update.
 `value` is the JSON `[v, at, [kind, actor, session, source]]`: the value itself, when it was written and by whom. One of
 another shape is left out.
+
+The `member` of an op 1 says which one it is (`␟` is `U+001F`, which no tag or kind has):
+
+| Entity, `id` | `member` | Example | The value itself |
+|---|---|---|---|
+| node, view, folder; its id | empty: whether it is there | | none: the op has no `value` |
+| node, its id | a tag | `roadmap` | `null` |
+| node, its id | an attached file: `␟`, its SHA-256 in lowercase hex, `␟`, its name | `␟9f86d081…0a08␟plan.pdf` | `[size in bytes, media type]`: `[48213, "application/pdf"]` |
+| link, the id of the node it leaves from | the kind, `␟`, the id of the node it goes to | `part-of␟01JB7Q9W8K3M2N4P5R6S7T8V9X` | `null` |
+
+An op 1 that only removes has no `value`. A link of kind `mentions` is not taken: those are made from the text.
 
 **A new version of the schema** does not change updates: they say what was written, not in which table, so devices of
 different schema versions sync with each other. A `field` whose name a device does not know is merged, kept and passed on
