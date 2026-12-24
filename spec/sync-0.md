@@ -196,7 +196,7 @@ Entity  0 node, 1 link, 2 link kind, 3 view, 4 folder, 5 setting, 6 space
 `value` is the JSON `[v, at, [kind, actor, session, source]]`: the value itself, when it was written and by whom. One of
 another shape is left out.
 
-The `member` of an op 1 says which one it is (`␟` is `U+001F`, which no tag or kind has):
+The `member` of an op 1 says which one it is (`␟` is `U+001F`; one of a node that starts with it and has another is a file, not a tag):
 
 | Entity, `id` | `member` | Example | The value itself |
 |---|---|---|---|
