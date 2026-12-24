@@ -132,15 +132,9 @@ an export. A space that passes is not proven right in those.
 
 ## Where the reference implementation differs
 
-The Rust core runs the suite in its CI, with these cases as known failures. Each is an open
-question of [version 1.0](../spec/freeze-1.0.md):
-
-| Case | The specification | Knode |
-|---|---|---|
-| `open-lower-case-id` | Ids are accepted in lower case and compared in upper case (3) | Refuses a space whose manifest has its id in lower case |
-| `attach-same-again` | A file whose name is taken in the node gets a free name (20.3) | When the content is the same too, keeps the attachment there is |
-
-Found while writing the suite, and not checked by a case:
+The Rust core runs the suite in its CI and passes every case. These differences were found while
+writing the suite and no case checks them. They are open questions of
+[version 1.0](../spec/freeze-1.0.md):
 
 - Knode writes settings the specification does not define: `recordings.summaries`,
   `photos.location` and `storage.warn_at`, and properties under `recording.` and `photo.`. A reader
