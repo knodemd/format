@@ -185,6 +185,7 @@ Defined keys:
 | `space.icon` | The icon of the space (schema version 3, 15.1) |
 | `capture.enabled` | Whether captured conversations are written to the space (schema version 3, 15.1) |
 | `embedding.model` | The embedding model searches by meaning use (schema version 4, 19.2) |
+| `media.discarded.<node id>` | Files a person chose not to keep from that node, until they are freed (schema version 4, 20.6) |
 
 Keys a reader does not know MUST be kept. Later versions add settings here (section 14).
 
@@ -1796,6 +1797,27 @@ deleted, so undo and restore can always bring them back. Blobs are removed only 
 
 A purge deletes the rows in one transaction and the files after it commits, so a failed purge
 leaves files with no row, never rows with no file.
+
+### 20.6 Discarded files
+
+A person can choose not to keep the original of a file: only a smaller copy, or only its text. The
+original stays in `blobs/` for a time, so it can be put back. Each node with such files has one
+setting, `media.discarded.<node id>`, a JSON list of objects:
+
+| Field | Meaning |
+|---|---|
+| `name`, `hash`, `size` | The file's name in the node, its blob and its size in bytes |
+| `at` | When it was discarded, Unix milliseconds |
+| `smaller`, `copy` | The name and hash of the smaller copy that replaced it, if there is one |
+| `waited`, `counted` | How long it has waited, in milliseconds, and when that was last counted |
+
+- A blob named in one of these lists, as `hash`, counts as used: a purge of unused blobs MUST NOT remove it.
+- Only a person's own action adds to a list or frees a file early. An import, or an agent, MUST NOT
+  write these settings, and a writer that does not know them leaves them alone.
+- An implementation MAY free a file whose waiting time is over (Knode: 30 days, adding at most one
+  day each time it counts, so a wrong clock can only delay it).
+- They are not recorded as `settings.set`. Discarding is an `attachment.remove` with
+  `"discarded": true` in its detail, and an `attachment.add` for the smaller copy.
 
 ## 21. Concurrent editing with Loro
 
