@@ -3,7 +3,7 @@
 Spaces, and what an implementation of the [.knode format](../spec/knode-0.md) must do with them:
 read them, write to them, search them and bring them up to date from earlier versions. Everything
 is JSON, SQL and SQLite files, so it works from any language. It covers format 0 at schema
-version 5.
+version 6.
 
 | Path | What |
 |---|---|

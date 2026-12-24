@@ -128,7 +128,7 @@ PRAGMA foreign_keys = ON;    -- deleting a node removes its links and tags
 and SHOULD use `PRAGMA synchronous = NORMAL` and a busy timeout of a few seconds.
 
 **Schema version.** SQLite's `PRAGMA user_version` holds the schema version of the database:
-`5` for the schema in this document. See section 13.
+`6` for the schema in this document. See section 13.
 
 **Text** is UTF-8. **Booleans** are not used. All tables except the virtual tables (the
 full-text index, and from schema version 4 the vector tables of 19.4 and the tables sqlite-vec
@@ -165,6 +165,7 @@ makes for them) are `STRICT`.
 | `attachments` | Which node uses which file, under which name (schema version 4, 20.3) |
 | `loro_docs` | The version of each Loro document that a body holds (schema version 4, 21.3) |
 | `loro_peers` | Who each Loro peer is (schema version 4, 21.3) |
+| `sync_*` | What this copy of the space keeps to sync with others (schema version 6, 5.10) |
 
 The full SQL is in the [appendix](#appendix-the-schema). A writer MUST create exactly that schema
 for the schema version it writes; the vector tables of schema version 4 are added later, as 19.4
@@ -393,6 +394,28 @@ instead in `markdown.id`, with its dates in `markdown.created` and `markdown.upd
 the node was written from it in `markdown.written`. A writer SHOULD NOT write these keys any more;
 a reader MAY use `markdown.id` to match the files of such a copy to its nodes. The values of
 `markdown.*` keys are not written to the `properties` of an exported file.
+
+### 5.10 The tables of sync
+
+From schema version 6, the tables whose name starts with `sync_` are what this copy of the space
+needs to sync with others: which device it is, what it has merged, and what it has still to send.
+They are the working state of the program that syncs, not content of the space:
+
+- A reader ignores them. Everything a person wrote is in the other tables.
+- They are empty in a space that never synced, but for one row of `sync_state` that a migration may
+  leave (section 13).
+- A writer that does not sync MUST NOT change their rows or the triggers whose name starts with
+  `sync_`. A program that syncs makes those triggers when sync is set up and drops them when it
+  stops; they note in `sync_dirty` what any writer changes, so the next round sends it.
+- A copy of the package has another life from then on: a program that syncs MUST tell a copy from the
+  one it was copied from before it sends anything as that device.
+- Purging a node (17.7) also deletes its rows of `sync_docs`, `sync_left` and `sync_held`, which have
+  its text.
+
+`sync_aside` says which deleted nodes are the copy this device had of one that was erased for good on
+another device. They are read and restored as any deleted node. Nothing sends them.
+
+How devices exchange changes, and with what keys, is not part of this version of the format.
 
 ## 6. Markdown
 
@@ -750,13 +773,14 @@ Two numbers describe a space:
   specification. It changes only when a reader of the old version could not safely read the
   new one. This document is format `0`.
 - **The schema version**, `PRAGMA user_version` of `knode.db`: how many migrations have run.
-  This document describes schema version `5`.
+  This document describes schema version `6`.
 
 **Migrations** are numbered from 1. Migration *n* takes the database from schema version *n − 1*
 to *n*. Version 0 is an empty database; migration 1 creates the tables of version 1, migration 2
 adds `properties`, migration 3 adds settings, folders, agents, grants and changes, and migration 4
 adds link kinds, views, embeddings, attachments and Loro documents. Migration 5 extends the
-search index with imported Markdown paths. All are in the appendix.
+search index with imported Markdown paths, and migration 6 adds the tables of sync. All are in the
+appendix.
 
 | Migration | Schema version | What it does |
 |---|---|---|
@@ -765,6 +789,7 @@ search index with imported Markdown paths. All are in the appendix.
 | 3 | 3 | Adds `folders` (15), `agents`, `agent_keys` and `grants` (16), `changes` and `link_history`, and `change_id` and `restored_from` to `history` (17). Makes every existing version a change of its own |
 | 4 | 4 | Adds `link_kinds`, `views`, `positions` and `view_groups` (18), `embedding_models` and `embedding_chunks` (19), `blobs` and `attachments` (20), `loro_docs` and `loro_peers` (21), and the triggers `embedding_chunks_stale` and `loro_docs_body`. Changes no data |
 | 5 | 5 | Rebuilds the derived full-text index with `markdown.path`, adds the `nodes_fts_content` view and path triggers. Changes no notes, metadata or history |
+| 6 | 6 | Adds the tables of sync (5.10). Changes no notes, metadata or history |
 
 **Moving to schema version 3.** Migration 3 only adds, as the rules below require:
 
@@ -797,6 +822,12 @@ search index with imported Markdown paths. All are in the appendix.
 properties, provenance and history are unchanged; existing paths become searchable immediately.
 The rebuild and trigger changes run in the migration transaction, so a failure leaves the old
 index and schema version intact. Readers supporting at most schema 4 refuse the upgraded space.
+
+**Moving to schema version 6.** Migration 6 only adds tables, and changes no row of the others. In a
+space that has changes it leaves the row `residue` in `sync_state`: programs of before this version
+did not write over what they deleted. From this version a writer SHOULD use `PRAGMA secure_delete = ON`,
+and when a node is purged in a space with that row it SHOULD run `VACUUM`, truncate the journal and
+then remove the row, so nothing of the node is left in the files.
 
 When a space is opened:
 
@@ -1347,6 +1378,7 @@ canvases, whose views belong to their space. The move writes the space it goes t
   "to": { "id": "01K9…", "name": "Acme team" },
   "change": 41,
   "nodes": ["01M5…", "01M6…"],
+  "renamed": { "01M6…": "01MA…" },
   "folders": ["01M7…"],
   "crossing": [{ "from": "01M5…", "from_title": "Acme", "kind": "part-of",
                  "to": "01M2…", "to_title": "Clients", "from_moves": true }]
@@ -1354,11 +1386,15 @@ canvases, whose views belong to their space. The move writes the space it goes t
 ```
 
 `from` and `to` name both spaces by their manifest; `change`, only in the source, is the target's
-`project.move` change; `nodes` lists the moved nodes; `folders` the moved folders; `crossing`, only
+`project.move` change; `nodes` lists the moved nodes, by the ids they have in the space with the change;
+`renamed`, absent when empty, the nodes that got another id in the target, by the one they had in the
+source; `folders` the moved folders; `crossing`, only
 in the source, the links between a moved node and one that stays. The target MUST NOT record the
 ids or titles of nodes that stay: whoever reads it may not be allowed to read the source.
 
-**In the target**, every moved node keeps its id and gets:
+**In the target**, every moved node keeps its id. The exception is a target that syncs and where a node
+with that id was purged: its other devices would never take it back, so the node gets a new id, the
+moved links to it follow, and `renamed` says so. Every moved node gets:
 
 - its row of `nodes` (kind, title, body, plain text, `created_at`, `updated_at`, `created_by`,
   `updated_by`), its tags, properties, `unresolved_links` rows and attachments, with their blobs
@@ -2053,7 +2089,7 @@ are rewritten, in a migration.
 
 ## Appendix: the schema
 
-Schema version 5: migrations 1, 2, 3, 4 and 5, in order, exactly as written here.
+Schema version 6: migrations 1 to 6, in order, exactly as written here.
 
 Migration 1:
 
@@ -2479,4 +2515,148 @@ WHEN old.key = 'markdown.path' OR new.key = 'markdown.path' BEGIN
     SELECT seq, title, plain, markdown_path FROM nodes_fts_content
     WHERE id IN (old.node_id, new.node_id);
 END;
+```
+
+Migration 6:
+
+```sql
+-- Schema version 6: what a device keeps to sync a space with the person's other devices.
+-- Empty until sync is set up for the space, which also makes the triggers of sync-triggers.sql.
+
+-- Small values: `device` (this device's id, present only when sync is set up), `clock`, `seq`...
+CREATE TABLE sync_state (
+    key   TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- A space of before this version did not write over what it deleted: the first note erased for good
+-- compacts the database, which leaves nothing of it.
+INSERT INTO sync_state (key, value) SELECT 'residue', '1' WHERE EXISTS (SELECT 1 FROM changes);
+
+-- Every device that ever wrote, and the last of its updates applied here.
+CREATE TABLE sync_devices (
+    id      INTEGER PRIMARY KEY,
+    device  TEXT NOT NULL UNIQUE,
+    applied INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+-- Last-writer-wins values. A NULL value is a removal.
+CREATE TABLE sync_fields (
+    entity TEXT NOT NULL,
+    id     TEXT NOT NULL,
+    field  TEXT NOT NULL,
+    value  TEXT,
+    clock  INTEGER NOT NULL,
+    device INTEGER NOT NULL REFERENCES sync_devices (id),
+    PRIMARY KEY (entity, id, field)
+) STRICT, WITHOUT ROWID;
+
+-- Sets. A member is present while some device's last add is newer than the add of that device
+-- the removals had seen.
+CREATE TABLE sync_members (
+    entity  TEXT NOT NULL,
+    id      TEXT NOT NULL,
+    member  TEXT NOT NULL,
+    device  INTEGER NOT NULL REFERENCES sync_devices (id),
+    added   INTEGER NOT NULL DEFAULT 0,
+    removed INTEGER NOT NULL DEFAULT 0,
+    value   TEXT,
+    PRIMARY KEY (entity, id, member, device)
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX sync_members_target ON sync_members (substr(member, -26)) WHERE entity = 'link';
+
+-- The Loro documents of each node's body, kept after the node is deleted. `clock` and `device`
+-- name a document. A node has more than one only when two copies of it were written apart before
+-- they met: its text is that of the one edited last.
+CREATE TABLE sync_docs (
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  INTEGER NOT NULL REFERENCES sync_devices (id),
+    edited  INTEGER NOT NULL,
+    doc     BLOB NOT NULL,
+    PRIMARY KEY (node_id, clock, device)
+) STRICT;
+
+-- The documents of each note as they were when sync stopped, until the note goes in again: what
+-- was written since is an edit of them.
+CREATE TABLE sync_left (
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  INTEGER NOT NULL REFERENCES sync_devices (id),
+    edited  INTEGER NOT NULL,
+    doc     BLOB NOT NULL,
+    PRIMARY KEY (node_id, clock, device)
+) STRICT;
+
+-- The deleted notes that are the copy this device had of one erased for good on another. They are
+-- of this device only, whether it syncs or not. `at` is when the news came, and `unseen` whether
+-- the person wrote in it and has still to be told.
+CREATE TABLE sync_aside (
+    node_id TEXT PRIMARY KEY NOT NULL,
+    at      INTEGER NOT NULL,
+    unseen  INTEGER NOT NULL,
+    waited  INTEGER NOT NULL,
+    counted INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- What the space had before sync and is not in the replicated state yet.
+CREATE TABLE sync_base (
+    n      INTEGER PRIMARY KEY,
+    entity TEXT NOT NULL,
+    id     TEXT NOT NULL,
+    UNIQUE (entity, id)
+) STRICT;
+
+-- What changed here since the last capture.
+CREATE TABLE sync_dirty (
+    entity TEXT NOT NULL,
+    id     TEXT NOT NULL,
+    PRIMARY KEY (entity, id)
+) STRICT, WITHOUT ROWID;
+
+-- The name every device knows a change by.
+CREATE TABLE sync_changes (
+    uid       TEXT PRIMARY KEY NOT NULL,
+    change_id INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+CREATE INDEX sync_changes_change ON sync_changes (change_id);
+
+-- Sealed updates of this device no carrier has taken yet.
+CREATE TABLE sync_outbox (
+    seq       INTEGER PRIMARY KEY,
+    epoch     INTEGER NOT NULL,
+    ct        BLOB NOT NULL,
+    signature BLOB NOT NULL
+) STRICT;
+
+-- Verified updates waiting for another one that has not arrived.
+CREATE TABLE sync_inbox (
+    device  TEXT NOT NULL,
+    seq     INTEGER NOT NULL,
+    payload BLOB NOT NULL,
+    PRIMARY KEY (device, seq)
+) STRICT;
+
+-- Changes of texts that build on others that are not here, taken out of an update so the rest of it
+-- could be applied. `clock` and `device` name the document, `signer` is the device that sent them
+-- and `at` is when they came.
+CREATE TABLE sync_held (
+    n       INTEGER PRIMARY KEY,
+    signer  TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    clock   INTEGER NOT NULL,
+    device  TEXT NOT NULL,
+    edited  INTEGER NOT NULL,
+    data    BLOB NOT NULL,
+    at      INTEGER NOT NULL
+) STRICT;
+
+CREATE INDEX sync_held_node ON sync_held (node_id);
+
+-- Blobs a carrier is known to have.
+CREATE TABLE sync_blobs (
+    hash TEXT PRIMARY KEY NOT NULL
+) STRICT, WITHOUT ROWID;
 ```
