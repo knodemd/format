@@ -37,7 +37,7 @@ Ties are broken by the name of the device (1.1), and then by the value.
 
 `[[links]]` do not travel: every device makes them again from the text. When a title is used twice
 the link goes to the oldest node, by creation date and then by id (without sync, by the order they
-were made in). So when sync starts in a space, the links it had to a title used twice are made again.
+were made in). So when sync starts or stops in a space, the links to a title or a path used twice are made again.
 
 An undo, a restore or moving a project is new writes, and travels like any other.
 
