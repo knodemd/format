@@ -192,11 +192,14 @@ Op 2    a text:   node: string, clock: u64, device: u32, edited: u64, data: byte
 Entity  0 node, 1 link, 2 link kind, 3 view, 4 folder, 5 setting, 6 space
 ```
 
-`at` is ms since 1970, a `device` is an index in `devices`, `value` and `detail` are JSON and `data` is a Loro update.
+`at` is ms since 1970, a `device` is an index in `devices`, `detail` is a JSON object and `data` is a Loro update.
+`value` is the JSON `[v, at, [kind, actor, session, source]]`: the value itself, when it was written and by whom. One of
+another shape is left out.
 
 **A new version of the schema** does not change updates: they say what was written, not in which table, so devices of
-different schema versions sync with each other. A value whose name a device does not know is merged, kept and passed on in
-snapshots, and not shown. What it could not read has another version byte: such an update waits, whole, until Knode is
+different schema versions sync with each other. A `field` whose name a device does not know is merged, kept and passed on
+in snapshots, and not shown. Two things are left out instead: a setting that is not one of those it knows to travel, and a
+member that is not empty of anything but a node or its links. What it could not read has another version byte: such an update waits, whole, until Knode is
 updated on that device, and so does what comes after it. Meanwhile the space is not up to date, and says so.
 
 Updates of a device are numbered from 1 without holes. Applying one twice, or several in any order
