@@ -1,0 +1,22 @@
+name: conformance
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: The spaces are what the specification says
+        run: python3 conformance/generate.py --check
+      - name: The example reader passes
+        run: python3 conformance/run.py -- python3 conformance/reader.py

@@ -1778,7 +1778,8 @@ case-sensitively). Indexed by `hash`.
 **Names** are trimmed, not empty, at most 255 characters, and MUST NOT contain `/`, `\`, `[`, `]`,
 `|`, `#` or control characters, which file systems or `[[links]]` use. A writer that attaches a
 file whose name is taken in the node adds ` 2`, ` 3`, and so on before the extension:
-`beds 2.svg`.
+`beds 2.svg`. When one of the names it tries already has the same content, it keeps that attachment
+and records nothing: attaching the same file again changes nothing.
 
 - **Attaching** a file adds its blob (if new) and an `attachments` row. Done as part of creating
   or updating a node (pasting an image while writing), it belongs to that change. Done on its own,
