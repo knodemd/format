@@ -422,7 +422,7 @@ another device. They are read and restored as any deleted node, and a restored o
 Nothing sends them. A program that syncs purges each one 30 days after the news came, which it counts
 in `waited` and `counted` (ms) with its own clock.
 
-How devices exchange changes, and with what keys, is not part of this version of the format.
+How devices exchange changes, and with what keys, is in [sync-0.md](sync-0.md).
 
 ## 6. Markdown
 
@@ -869,9 +869,11 @@ they are.
 
 | What | Where | Planned |
 |---|---|---|
-| How devices exchange changes, and with what keys (what each device keeps is in 5.10) | `sync/`, beside `sync/nodes/` (21.2) | later |
-| Encryption metadata | `manifest.json` and settings | v0.4 |
 | Compaction of old versions | `history` (17.7) | later |
+
+How devices exchange changes, and with what keys, is in [sync-0.md](sync-0.md); what each device keeps
+for it is in 5.10. Nothing of it is in `sync/` or `manifest.json`: names there that version 0 does not
+define stay reserved.
 
 Attachments (section 20), embeddings (section 19), saved positions (section 18) and the Loro
 documents of node bodies (section 21) were reserved here until schema version 4.
@@ -2012,7 +2014,7 @@ sync/
   duplicates do not matter.
 - Files are written to a temporary name starting with `.` and renamed into place; a file never
   changes after that. Readers MUST ignore names they do not know in `sync/`. The rest of `sync/`
-  is reserved for sync between devices (section 14).
+  is reserved (section 14).
 
 ### 21.3 loro_docs and loro_peers
 
