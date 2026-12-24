@@ -11,5 +11,8 @@ and their grants, change history and undo, typed links and saved views, semantic
 search, attachments, concurrent editing with Loro, and how a space migrates from one version to
 the next.
 
+[freeze-1.0.md](freeze-1.0.md) is a proposal: the compatibility rules of version 1.0, how every
+earlier version gets there, and the questions still open.
+
 The reference implementation is
 [knode-format](https://github.com/knodemd/knode/tree/main/core/crates/knode-format) in Rust.
