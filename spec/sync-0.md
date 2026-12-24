@@ -179,6 +179,26 @@ An update is version byte `1` and a [postcard](https://postcard.jamesmunns.com) 
 - `groups`: a change of the log (its name, action, subject, author, date) with its operations:
   a value, a member of a set, or Loro changes of a body.
 
+The fields, in this order. In postcard an integer is a varint, a signed one zigzag first; a string or a list has its
+length before it, an optional value `0` or `1`, and one of several kinds its number from 0. Names are not written.
+
+```text
+Update  devices: [string], after: [(u32, u64)], covers: [(u32, u64)], groups: [Group]
+Group   uid: string, at: i64, by: Who, action: string, subject: string, undoes: string, detail: string, ops: [Op]
+Who     kind ("person", "agent" or "system"), actor, session, source: strings, empty when there is none
+Op 0    a value:  entity: Entity, id: string, field: string, value: string?, clock: u64, device: u32
+Op 1    a member: entity: Entity, id: string, member: string, device: u32, added: u64, removed: u64, value: string?
+Op 2    a text:   node: string, clock: u64, device: u32, edited: u64, data: bytes
+Entity  0 node, 1 link, 2 link kind, 3 view, 4 folder, 5 setting, 6 space
+```
+
+`at` is ms since 1970, a `device` is an index in `devices`, `value` and `detail` are JSON and `data` is a Loro update.
+
+**A new version of the schema** does not change updates: they say what was written, not in which table, so devices of
+different schema versions sync with each other. A value whose name a device does not know is merged, kept and passed on in
+snapshots, and not shown. What it could not read has another version byte: such an update waits, whole, until Knode is
+updated on that device, and so does what comes after it. Meanwhile the space is not up to date, and says so.
+
 Updates of a device are numbered from 1 without holes. Applying one twice, or several in any order
 their `after` allows, gives the same state. An update has 1 MiB and 250 things at most, unless one
 text is larger.
@@ -276,10 +296,11 @@ signs everything before the signature.
 - Whoever reads and does not write keeps a copy that refuses changes, for its person and its agents.
   What they wrote before and had not sent stays on their device.
 
-Test vectors: `tests/vectors.txt` and `tests/log-vectors.txt`. The server checks the same rules with
-code of its own, so both read one file, `tests/space-log-v1.json`: logs, and for each role and each
+Test vectors: `vectors.txt` and `log-vectors.txt`, in
+[the tests of knode-sync](https://github.com/knodemd/knode/tree/main/core/crates/knode-sync/tests). The server checks the same rules with
+code of its own, so both read one file, `space-log-v1.json` there: logs, and for each role and each
 change whether it is good. Its source is `vectors/space-log-v1.json` in the repository of the server.
-A rule changes there first, and the file is copied here.
+A rule changes there first, and the file is copied to the other.
 
 ### 3.4 Snapshots
 
@@ -310,11 +331,11 @@ is tried again after an hour.
 
 A link is `https://<server>/i/<code>#<root>.<secret>`. What follows the `#` never goes to the server.
 
-`code` is 20 random bytes, `secret` 32, both made by the device that invites. The server gets only the hash
+`code` is 20 random bytes written in base32 (lower case, no padding: 32 characters), `secret` 32 bytes, both made by the device that invites. The server gets only the hash
 of the code.
 
 ```text
-invitation id = SHA-256(code)
+invitation id = SHA-256(code)      the 32 characters, not the bytes
 proof         = HMAC-SHA256(secret, "knode-invite-proof-v1" | lp(account) | box key 32)
 record key    = HKDF-SHA256(secret of the account, "knode-record-key-v1")
 ```
@@ -400,7 +421,7 @@ server lost, since whoever wrote it says it again.
 
 Nobody takes from an editor what other people wrote. So in a space of several people everyone writes what the server
 lost of a text again under new Loro peers, before merging anything else. This is for the operations of a peer of someone
-(3.1) that the server does not have, from the counter `k` on, and for those of any peer that build on some of those. The
+(1.3) that the server does not have, from the counter `k` on, and for those of any peer that build on some of those. The
 **losses** of an operation are the pairs `peer, k` of every lost one it is or builds on. The operations of a peer in a
 row that have the same losses become those of another peer, from 0 on, and whatever names them names the new ones. It is
 the same peer with other last 12 bits: 1 plus the remainder of dividing by 4094 the first 2 bytes of
@@ -475,6 +496,9 @@ other devices of whoever made an invitation that it was cancelled, until it ends
 that its maker seems to blame. With someone who was taken out it can give a new device another text for the
 updates that person had made. It cannot read content, change it, put in a person without a link, choose a key
 or a role, or keep the owners from taking someone out. `SECURITY.md` of the server has the whole list.
+
+What it sees is what it needs: device ids and numbers to give each device what it lacks, sizes to keep within its limits,
+and in a server the accounts and roles, to refuse who may not write.
 
 ## 6. What can still go wrong
 

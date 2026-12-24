@@ -422,7 +422,7 @@ another device. They are read and restored as any deleted node, and a restored o
 Nothing sends them. A program that syncs purges each one 30 days after the news came, which it counts
 in `waited` and `counted` (ms) with its own clock.
 
-How devices exchange changes, and with what keys, is not part of this version of the format.
+How devices exchange changes, and with what keys, is in [sync-0.md](sync-0.md).
 
 ## 6. Markdown
 
