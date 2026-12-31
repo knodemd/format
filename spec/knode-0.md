@@ -1823,7 +1823,13 @@ scale. For a query and a number of results *L* (20 by default):
 - A node that is not embedded yet is found by its words only.
 - **Snippets** come from the full-text search when the node is in its list; otherwise from the
   node's nearest chunk, its text cut to about 16 words around the start.
-- **Several spaces** searched at once are each ranked this way, and the results merged by score.
+- **Several spaces** searched at once are each searched this way, with their whole lists, and then
+  merged. Scores of different spaces MUST NOT be compared as they are: they come from ranks, so the
+  best node of a small space scores as the best of a large one. The nodes of the meaning lists are
+  ranked again by distance in one list, which gives their *m*; this needs the same model in every
+  space, and a space indexed with another is searched by words. Each node keeps the *w* of its space,
+  since BM25 scores do not compare across spaces. Scores are then computed as in step 3, and equal
+  ones go to the better rank, then the smaller distance, then the order of the spaces.
 - The constants 60 (from [Cormack, Clarke and Büttcher, 2009](https://doi.org/10.1145/1571941.1572114)),
   50 and 100, the weight 0.5 and the kinds it applies to are part of the recommendation, so
   implementations rank the same; an implementation MAY expose them as settings for experiments.
