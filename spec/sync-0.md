@@ -541,6 +541,10 @@ and in a server the accounts and roles, to refuse who may not write.
 - A server put back from one backup and later from another loses the end of a text at two different places, so what was
   written between the two may be there twice. Once in 4094 the two have one name: then that note may differ between
   devices, and later changes of it may wait, until someone writes it again in a new note. `OPERATING.md` of the server says to choose the backup first.
+- A server put back twice, with someone taken out of the space between both, may leave changes of a text that
+  wait on every device for up to 30 days, when an editor gives back what that person wrote before the entry that
+  took them out is back. Every text is right, also while they wait. For an update to name all those it was
+  compared with would end it, but two devices could then wait for each other for good.
 - The names of what a server would lose can be worked out before. A member with a changed program can write under them
   first: what an author wrote then may not come back from anyone but an owner or an admin.
 - A text that ended the program each of the three times it was merged is left out on that device. The round says so.
