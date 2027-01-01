@@ -3,7 +3,7 @@
 Spaces, and what an implementation of the [.knode format](../spec/knode-0.md) must do with them:
 read them, write to them, search them and bring them up to date from earlier versions. Everything
 is JSON, SQL and SQLite files, so it works from any language. It covers format 0 at schema
-version 6.
+version 7.
 
 | Path | What |
 |---|---|
@@ -132,16 +132,8 @@ an export. A space that passes is not proven right in those.
 
 ## Where the reference implementation differs
 
-The Rust core runs the suite in its CI and passes every case. These differences were found while
-writing the suite and no case checks them. They are open questions of
-[version 1.0](../spec/freeze-1.0.md):
-
-- Knode writes settings the specification does not define: `recordings.summaries`,
-  `photos.location` and `storage.warn_at`, and properties under `recording.` and `photo.`. A reader
-  keeps them, as any key it does not know.
-- `chat` and `email` nodes are written, and weighed in hybrid search (19.6), but the table of node
-  kinds (5.3) does not list them.
-- Knode refuses attachments larger than 100 MB. The specification gives no limit.
+Nowhere that is known. The Rust core runs the suite in its CI and passes every case. It refuses to
+attach files larger than 100 MB, which a writer may do (20.1).
 
 ## Change the suite
 

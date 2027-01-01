@@ -13,6 +13,7 @@ import json
 import re
 import sqlite3
 import sys
+import unicodedata
 from pathlib import Path
 
 MIGRATIONS = sorted(
@@ -26,6 +27,18 @@ BUILT_IN = {
     "answers": ("answers", "answered by"),
     "contradicts": ("contradicts", "contradicted by"),
 }
+
+
+def title_key(title):
+    """How links compare a title (7.2)."""
+    return unicodedata.normalize("NFC", " ".join(title.split()).lower())
+
+
+def path_keys(path):
+    """What a link that waits for a file may say (7.3)."""
+    parts = title_key(path).lstrip("./").removesuffix(".md").split("/")
+    ends = ["/".join(parts[n:]) for n in range(len(parts) - 1)]
+    return [start + end + md for end in ends for start in ("", "/", "./") for md in ("", ".md")]
 
 
 class Refused(Exception):
@@ -58,14 +71,50 @@ class Reader:
             raise Refused("invalid-database") from None
         if version > len(MIGRATIONS):
             raise Refused("unsupported-schema")
+        # A database without tables is no space. Nothing was written until here (section 13).
+        id = version and self.value("SELECT value FROM settings WHERE key = 'space.id'")
+        if not id or id.upper() != manifest["id"].upper():
+            raise Refused("id-mismatch")
         self.db.execute("PRAGMA journal_mode = WAL")
         self.db.execute("PRAGMA foreign_keys = ON")
         for number, file in enumerate(MIGRATIONS[version:], version + 1):
             sql = file.read_text(encoding="utf-8")
-            self.db.executescript(f"BEGIN;\n{sql}\nPRAGMA user_version = {number};\nCOMMIT;")
-        if self.value("SELECT value FROM settings WHERE key = 'space.id'") != manifest["id"].upper():
-            raise Refused("id-mismatch")
+            self.db.executescript(f"BEGIN;\n{sql}")
+            if number == 7:
+                self.title_keys()
+            self.db.execute(f"PRAGMA user_version = {number}")
+            self.db.execute("COMMIT")
         return {"id": manifest["id"], "name": manifest["name"]}
+
+    def title_keys(self):
+        """Migration 7. This reader does not read Markdown, so it leaves out what is a SHOULD."""
+        for row in self.rows("SELECT seq, title FROM nodes"):
+            self.db.execute(
+                "UPDATE nodes SET title_key = ? WHERE seq = ?", [title_key(row["title"]), row["seq"]]
+            )
+        answers = {}
+        sql = "SELECT n.id, p.value FROM nodes n JOIN properties p ON p.node_id = n.id"
+        for row in self.rows(f"{sql} WHERE p.key = 'markdown.path' ORDER BY n.seq DESC"):
+            answers |= {key: row["id"] for key in path_keys(row["value"])}
+        # By title before by path, a project before a note, and then the oldest (7.2).
+        order = "ORDER BY kind = 'project', seq DESC"
+        answers |= {row["title_key"]: row["id"] for row in self.rows(f"SELECT * FROM nodes {order}")}
+        waiting = self.rows("SELECT source_id, target FROM unresolved_links")
+        self.db.execute("DELETE FROM unresolved_links")
+        for row in waiting:
+            source, key = row["source_id"], title_key(row["target"])
+            if key in answers:
+                self.db.execute(
+                    "INSERT OR IGNORE INTO links (source_id, kind, target_id, created_at, created_by)"
+                    " SELECT id, 'mentions', ?, updated_at, updated_by FROM nodes WHERE id = ?",
+                    [answers[key], source],
+                )
+            else:
+                self.db.execute(
+                    "INSERT OR IGNORE INTO unresolved_links (source_id, target_key, target)"
+                    " VALUES (?, ?, ?)",
+                    [source, key, row["target"]],
+                )
 
     def rows(self, sql, *values):
         return [dict(row) for row in self.db.execute(sql, values)]

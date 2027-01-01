@@ -18,6 +18,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -55,6 +56,12 @@ def migrations():
 
 MIGRATIONS = migrations()
 SCHEMA = len(MIGRATIONS)
+
+
+def title_key(title, schema=SCHEMA):
+    """How links compare a title (7.2): in NFC from schema version 7."""
+    key = " ".join(title.split()).lower()
+    return unicodedata.normalize("NFC", key) if schema >= 7 else key
 
 
 def json_text(value, indent=None):
@@ -149,7 +156,7 @@ class Space:
             id=id,
             kind=kind,
             title=title,
-            title_key=" ".join(title.split()).lower(),
+            title_key=title_key(title, self.schema),
             body=body,
             plain=plain,
             created_at=self.now,
@@ -453,6 +460,20 @@ def unknown(space):
     (space.path / "notes.txt").write_text("Not part of the format.\n", encoding="utf-8")
 
 
+def accents(space):
+    """Titles and links whose `é` and `í` are written in the two ways, which were not the same."""
+    space.node(PLAN, "Cafe\u0301", "One.", "One.")
+    for id, title, target in (
+        (ROADMAP, "Typed", "Caf\u00e9"),
+        (TALK, "By path", "Jardi\u0301n/Plan"),
+        (GARDEN, "Nobody", "Te\u0301"),
+    ):
+        space.node(id, title, f"See [[{target}]].", f"See {target}.")
+        space.insert("unresolved_links", source_id=id, target_key=target.lower(), target=target)
+    path = {"markdown.path": "Jard\u00edn/Plan.md"}
+    space.node(GUIDE, "The plan", "Two.", "Two.", properties=path)
+
+
 def build(root):
     """Writes everything this script owns under `root`."""
     (root / "migrations").mkdir(parents=True)
@@ -466,6 +487,9 @@ def build(root):
         space.close()
     space = Space(spaces, "unknown", manifest={"later": {"kept": True}})
     unknown(space)
+    space.close()
+    space = Space(spaces, "accents-6", 6)
+    accents(space)
     space.close()
     space = Space(spaces, "lower-case-id", manifest={"id": SPACE_ID.lower()})
     space.close()
@@ -499,6 +523,8 @@ def build(root):
     }
     for name, manifest in invalid.items():
         Space(spaces, f"invalid-{name}", manifest=manifest).close()
+    # Of an older schema version: refusing it after migrating it would change it.
+    Space(spaces, "invalid-id-differs-old", 5, manifest=invalid["id-differs"]).close()
     space = Space(spaces, "invalid-schema-newer")
     space.db.execute("PRAGMA user_version = 1000000")
     space.close()

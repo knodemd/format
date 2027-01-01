@@ -97,7 +97,7 @@ A UTF-8 JSON object that identifies the space. It is read before the database is
 - A writer SHOULD replace the manifest atomically: write a temporary file in the package (such
   as `.manifest.json.tmp`) and rename it over `manifest.json`.
 - The `id` is also stored in `knode.db` (section 5.1). A reader MUST refuse a space whose two
-  ids differ: the database does not belong to that manifest.
+  ids differ, before it changes anything in it: the database does not belong to that manifest.
 
 ## 3. Identifiers and timestamps
 
@@ -167,9 +167,10 @@ makes for them) are `STRICT`.
 | `loro_peers` | Who each Loro peer is (schema version 4, 21.3) |
 | `sync_*` | What this copy of the space keeps to sync with others (schema version 6, 5.10) |
 
-The full SQL is in the [appendix](#appendix-the-schema). A writer MUST create exactly that schema
-for the schema version it writes; the vector tables of schema version 4 are added later, as 19.4
-says. A reader MUST NOT depend on the order of columns; it reads them by name.
+The full SQL is in the [appendix](#appendix-the-schema). A writer MUST create that schema
+for the schema version it writes: the same tables, columns, constraints, indexes, views and triggers,
+with the same names. The text of its SQL and its comments may differ. The vector tables of schema
+version 4 are added later, as 19.4 says. A reader MUST NOT depend on the order of columns; it reads them by name.
 
 ### 5.1 settings
 
@@ -239,6 +240,13 @@ characters. This version defines:
 | `idea` | An idea, not yet worked out |
 | `source` | Something read: a web page, a document, a book |
 | `canvas` | A canvas: its title names it and its body says what it is for (schema version 4, 18.3) |
+| `chat` | A chat with other people: its messages, in order (5.11) |
+| `email` | A mail thread: its messages, in order (5.11) |
+| `person` | Someone: who wrote a chat or a mail, or was invited to an event (5.11) |
+| `event` | An event of a calendar (5.11) |
+| `meeting`, `voice-memo`, `recording` | A meeting recorded by the app, a voice memo, and an audio file added by hand (5.11) |
+| `transcript` | The transcript of one of those three, which links to it with `derived-from` (5.11) |
+| `photo` | A photo and what was read in it (5.11) |
 | `project` | A project, an area or anything else other nodes belong to. They link to it with `part-of` (section 7); a project inside another links to it with `part-of` too |
 
 A reader MUST keep and show kinds it does not know.
@@ -356,6 +364,12 @@ session, is fast in any space.
 timestamp is written as RFC 3339 in UTC with milliseconds, such as `2026-10-20T09:30:00.000Z`,
 so values of one key sort by time.
 
+**Keys of other programs.** A program that keeps data of its own in a space names its keys
+`x.<program>.<name>`, such as `x.gardener.water-every`, both here and in `settings` (15.1). This
+format never defines a key that starts with `x.`, and a program MUST NOT use any other key this
+document does not define. `<program>` is lower-case letters, digits and `-`, starting with a letter.
+A program MUST NOT add tables, columns or triggers of its own to `knode.db`.
+
 Setting a property does not change the node's `updated_at` and adds nothing to `history`;
 properties carry their own provenance, like links. A reader MUST keep keys it does not know.
 This version defines the keys of a `conversation` node:
@@ -424,6 +438,112 @@ in `waited` and `counted` (ms) with its own clock.
 
 How devices exchange changes, and with what keys, is in [sync-0.md](sync-0.md).
 
+### 5.11 What sources write
+
+Keys that Knode's importers, recorder and connectors set on the nodes they write. A program that
+writes the same thing SHOULD use them, so one does not repeat what the other brought. Every key is
+optional unless it says otherwise. Times are RFC 3339 in UTC, except where it says Unix milliseconds.
+
+**Chats** (`chat`), found again by `chat.app` and `chat.id`:
+
+| Key | Value |
+|---|---|
+| `chat.app` | `whatsapp`, `telegram`, `slack` or `imessage`. Required |
+| `chat.id` | The id of the chat in the app, or one made from its name when the app gives none. Required |
+| `chat.jid` | The id of a WhatsApp chat in the app itself, which an export does not have. Tried before `chat.id` |
+| `chat.type` | `personal`, `group`, `channel`, `private-channel` or `thread` |
+| `chat.participants` | Who wrote in it, separated by `, ` |
+| `chat.started_at`, `chat.ended_at` | The times of its first and last message, `YYYY-MM-DDTHH:MM:SS` in the time zone of the export |
+| `chat.messages` | How many messages it has |
+
+**Mail** (`email`), found again by `mail.thread`:
+
+| Key | Value |
+|---|---|
+| `mail.thread` | The `Message-ID` that starts the thread, without `<` and `>`. Required |
+| `mail.subject` | The subject without `Re:` and `Fwd:`, in lower case |
+| `mail.source` | Where it was read from, such as `mbox` or `apple-mail` |
+| `mail.folders` | The folders or labels its messages are in, separated by `, ` |
+| `mail.messages` | How many messages it has |
+| `mail.started_at`, `mail.ended_at` | When its first and last message were sent |
+
+A `person` has its address, in lower case, in `person.email`.
+
+**Events** (`event`), found again by `event.key`:
+
+| Key | Value |
+|---|---|
+| `event.key` | The external id, and `@<start>` for one occurrence of a recurring event. Required |
+| `event.external_id` | The id the calendar gives the event, shared by its occurrences |
+| `event.title`, `event.location`, `event.call_link` | Its title, where it is and the link to its call |
+| `event.calendar`, `event.calendar_id` | The name of its calendar, and its id on the device that read it |
+| `event.start`, `event.end` | When it starts and ends |
+| `event.day` | The local day it starts, `YYYY-MM-DD` |
+| `event.all_day`, `event.recurring` | `true` or `false` |
+| `event.status` | `confirmed`, `tentative`, `cancelled` or `removed` |
+| `event.attendees` | The names of who was invited, a JSON list |
+| `event.attendee_emails` | Their addresses, a JSON list. Written only when the person asked for it |
+
+**Recordings** (`meeting`, `voice-memo`, `recording`), found again by `recording.key`:
+
+| Key | Value |
+|---|---|
+| `recording.key` | What finds it again, such as the id of a voice memo |
+| `recording.source` | `recorder`, `voice-memos`, `file` or `granola` |
+| `recording.started_at`, `recording.ended_at` | Unix milliseconds |
+| `recording.duration_ms` | How long it is, in milliseconds |
+| `recording.language` | The language of its transcript, BCP 47, such as `es-ES` |
+| `recording.transcript` | `pending`, `done`, `failed` or `unavailable` |
+| `recording.summary` | `pending`, `done`, `off`, `failed` or `unavailable` |
+| `recording.error` | Why one of the two failed or is unavailable |
+| `recording.app` | The app of the meeting, such as `zoom.us` |
+| `recording.tracks` | Which attachment is which track: JSON, `[{"name": ..., "track": ...}]` |
+| `recording.original` | The file the audio was taken from, when it is not attached |
+
+**Photos** (`photo`), found again by `photo.key`:
+
+| Key | Value |
+|---|---|
+| `photo.key` | `sha256:` and the hash of its file. Required |
+| `photo.file` | The name of its attachment |
+| `photo.taken_at` | Unix milliseconds |
+| `photo.latitude`, `photo.longitude` | Degrees, positive to the north and to the east. Like `photo.place`, not written when `photos.location` is `off` (15.1) |
+| `photo.place` | The name of the place |
+| `photo.camera` | Such as `Apple iPhone 16 Pro` |
+| `photo.width`, `photo.height` | Pixels |
+| `photo.reading` | Whether its text was read: `pending`, `done` or `failed` |
+| `photo.error` | Why it failed |
+
+**Readings** (`source`), found again by `reading.key`:
+
+| Key | Value |
+|---|---|
+| `reading.key` | `pdf:` and the SHA-256 of the file, `url:` and the canonical URL, `html:` and the SHA-256 of the page, or `book:` and the SHA-256 of title and author. Required |
+| `reading.source` | `pdf`, `web`, `kindle` or `readwise` |
+| `reading.author`, `reading.site`, `reading.category` | As the source writes them |
+| `reading.url`, `reading.file` | Where it was, and the name of the file |
+| `reading.published`, `reading.fetched` | When it was published, as the source says, and when it was fetched |
+| `reading.pages` | The pages of a PDF |
+
+**Notes of other apps**, found again by `import.app` and `import.id`:
+
+| Key | Value |
+|---|---|
+| `import.app` | `apple-notes`, `bear`, `notion` or `evernote` |
+| `import.id` | The id of the note in the app |
+| `import.folder` | The folder, notebook or parent pages it was in, with `/` between names |
+| `import.url`, `import.author` | Where it was clipped from, and its author |
+| `import.archived` | `true` for a note archived in the app |
+| `notion.<column>` | The value of a column of the Notion database it is a row of |
+| `claude-ai.project` | The id of the claude.ai project it holds |
+| `claude-code.type`, `claude-code.description` | The `type` and `description` of a memory of Claude Code |
+
+**What only its writer needs.** Every other key that starts with `chat.`, `mail.`, `person.`,
+`event.`, `recording.`, `photo.`, `reading.`, `import.`, `notion.`, `claude-ai.`, `claude-code.` or
+`onboarding.` belongs to the importer that writes it: where it stopped, or what it wrote last time.
+Another program MUST keep it, and MUST NOT write it or rely on what it means. Its meaning may change
+in any version.
+
 ## 6. Markdown
 
 The body of every node is Markdown, stored as text in `nodes.body`. The dialect is:
@@ -452,10 +572,22 @@ format: HTML is ignored by plain-text extraction, and a bare URL is plain text.
 - From schema version 4, `[[name]]` and `![[name]]` whose destination is the name of one of the
   node's attachments point at that file, and `knode:blob/<hash>` URLs name a file by its hash
   (20.4).
-- `[[` and `]]` follow the rules of the reference parser,
-  [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) 0.13 with its wiki-links
-  option. An implementation in another language MUST match the
-  [knode-md tests](https://github.com/knodemd/knode/tree/main/core/crates/knode-md).
+- `[[` and `]]` are read after the blocks of the page are known, and code spans before them, as
+  CommonMark does with links. So a link never crosses from one block to another.
+- A link ends at the first `]]` after its `[[`. Everything of the destination is text: in `[[a **b**]]`
+  it is `a **b**`, and `[[a]b]]` is a link to `a]b`. When there is another `[[` before the `]]`, the
+  innermost is the link: `[[ [[a]] ]]` links only to `a`.
+- A label may have Markdown, which is shown as such and is not part of the text of the label. A
+  second `|` belongs to the label. A label equal to the destination is as if there were none.
+- `\[[a]]` and `[\[a]]` are text. A `\` right before the `|`, which a cell of a table needs, is not
+  part of the destination: `[[Plan\|the plan]]` links to `Plan`.
+- `[[a]](b)` is a link to `a` and the text `(b)`. A link inside the text of a Markdown link makes the
+  outer one text.
+
+This text and the cases of the [conformance suite](../conformance) are the rules. Where neither says
+anything, an implementation SHOULD do what
+[pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) 0.13 does with its wiki-links
+option, which is what Knode uses.
 
 ## 7. Links
 
@@ -479,8 +611,10 @@ A link from a node to itself is allowed.
 ### 7.2 Resolving a target
 
 The **title key** of a title is the title trimmed, with runs of whitespace as one space, in
-lower case by Unicode's default case mapping: `"  Café  de IDEAS"` has the key
-`"café de ideas"`. It is stored in `nodes.title_key`.
+lower case by Unicode's default case mapping, and then in
+[Unicode Normalization Form C](https://unicode.org/reports/tr15/): `"  Café  de IDEAS"` has the key
+`"café de ideas"`, whether its `é` is one character or an `e` and an accent, as some file systems
+write it. It is stored in `nodes.title_key`. Before schema version 7 it was not normalised.
 
 A destination resolves to:
 
@@ -781,14 +915,14 @@ Two numbers describe a space:
   specification. It changes only when a reader of the old version could not safely read the
   new one. This document is format `0`.
 - **The schema version**, `PRAGMA user_version` of `knode.db`: how many migrations have run.
-  This document describes schema version `6`.
+  This document describes schema version `7`.
 
 **Migrations** are numbered from 1. Migration *n* takes the database from schema version *n − 1*
 to *n*. Version 0 is an empty database; migration 1 creates the tables of version 1, migration 2
 adds `properties`, migration 3 adds settings, folders, agents, grants and changes, and migration 4
 adds link kinds, views, embeddings, attachments and Loro documents. Migration 5 extends the
-search index with imported Markdown paths, and migration 6 adds the tables of sync. All are in the
-appendix.
+search index with imported Markdown paths, migration 6 adds the tables of sync, and migration 7
+makes the title keys again. All are in the appendix.
 
 | Migration | Schema version | What it does |
 |---|---|---|
@@ -798,6 +932,7 @@ appendix.
 | 4 | 4 | Adds `link_kinds`, `views`, `positions` and `view_groups` (18), `embedding_models` and `embedding_chunks` (19), `blobs` and `attachments` (20), `loro_docs` and `loro_peers` (21), and the triggers `embedding_chunks_stale` and `loro_docs_body`. Changes no data |
 | 5 | 5 | Rebuilds the derived full-text index with `markdown.path`, adds the `nodes_fts_content` view and path triggers. Changes no notes, metadata or history |
 | 6 | 6 | Adds the tables of sync (5.10). Changes no notes, metadata or history |
+| 7 | 7 | Makes `title_key` again in Unicode NFC (7.2), which SQL cannot do, and resolves the links that changes. Changes no notes, metadata or history |
 
 **Moving to schema version 3.** Migration 3 only adds, as the rules below require:
 
@@ -842,15 +977,29 @@ node, and truncate the journal (`PRAGMA wal_checkpoint(TRUNCATE)`). In a space w
 it SHOULD also run `VACUUM` between the two, and remove the row only when all of it worked. Whatever
 its value, the row says that something is still to be cleared.
 
+**Moving to schema version 7.** Migration 7 has no SQL of its own. In its transaction, a program:
+
+1. Makes `title_key` of every node again from its `title`, and `target_key` of every row of
+   `unresolved_links` from its `target` (7.2). Two rows of a node that get the same key become one.
+2. Turns every row of `unresolved_links` that a node now answers into a `mentions` link (7.3).
+3. If any key, or any `markdown.path`, was not in NFC, SHOULD resolve the links of every body again:
+   one that had a single node to point at may have an older or a nearer one now.
+
+A new link takes the time and the provenance of the last change of the node it is in. No change is
+recorded: keys and `mentions` links are derived from titles and bodies, which stay as they were. In
+most spaces nothing but the version is different.
+
 When a space is opened:
 
 1. If `format` is not supported, refuse to open it.
 2. If `user_version` is greater than the newest version the reader knows, refuse to open it:
    it was written by a newer version, and writing to it could lose data.
-3. If `user_version` is lower, run each missing migration in order, each in its own
+3. Check `settings.space.id` against the manifest's `id` (section 2), and refuse to open it when they
+   differ. `settings` is there from schema version 1. A database at version 0 is a creation that did
+   not finish, and is refused too. Until here nothing was written.
+4. If `user_version` is lower, run each missing migration in order, each in its own
    transaction that also sets `user_version` to its number. A migration that fails rolls back
    and leaves the space at the version before it.
-4. Check `settings.space.id` against the manifest's `id` (section 2).
 
 Rules for later versions:
 
@@ -860,7 +1009,9 @@ Rules for later versions:
 - A migration that must change existing data records it as provenance `system`/`knode`.
 - Each new schema version is described in this document's next revision, with its migration as
   SQL, before an implementation ships it.
-- Format 1.0 starts from the schema of the last format 0 version.
+- Version 1.0 starts from the schema of the last format 0 version, and writes `format` as `1`, once:
+  the number says that the promise of 1.0 holds for the space
+  ([freeze-1.0.md](freeze-1.0.md)). It is the one time `format` changes although the data does not.
 
 ## 14. Reserved for later versions
 
@@ -885,7 +1036,8 @@ it, so a space read on another machine, or by another implementation, behaves th
 
 ### 15.1 Settings
 
-Settings live in the `settings` table (5.1). Schema version 3 defines these keys:
+Settings live in the `settings` table (5.1). This version defines these keys,
+and `embedding.model` (19.2):
 
 | Key | Value | When absent |
 |---|---|---|
@@ -893,6 +1045,14 @@ Settings live in the `settings` table (5.1). Schema version 3 defines these keys
 | `space.icon` | The icon of the space: one emoji, such as `🌱` | No icon: readers show their default icon |
 | `capture.enabled` | `on` or `off`: whether conversations captured from agents are written to this space at all (15.5) | `on` |
 | `markdown.folder` | A folder, recorded as in 15.3, where the implementation keeps a `.md` file of every node, one way, from the space to the folder ([decision 0006](https://github.com/knodemd/handbook/blob/main/decisions/0006-markdown.md)). Files it did not write there are never changed or removed | No live Markdown folder |
+| `recordings.summaries` | `on` or `off`: whether recordings are summarised once they are transcribed. Only `off` turns it off | `on` |
+| `photos.location` | `on` or `off`: whether photos keep where they were taken. Only `off` turns it off | `on` |
+| `photos_library.icloud` | `on` or `off`: whether photos that are only in iCloud are downloaded. Only `on` turns it on | `off` |
+| `storage.warn_at` | The size of the space, in bytes, past which a writer warns before it adds more; `0` never warns | The writer decides (Knode: 10 GB) |
+| `calendar.options` | What is kept of calendars: JSON, `{"days_back": 30, "days_ahead": 14, "attendee_emails": false}` | The writer decides |
+| `capture.others`, `capture.folder.<id>` | On this device, whether conversations are captured into a space other people have. They never leave the device, and another program keeps them as they are | Nobody else has the space |
+| `media.discarded.<id>` | The files of a node the person chose not to keep (20.6) | None |
+| `x.<program>.<name>` | Anything a program keeps for itself (5.9) | The program decides |
 | `source.<id>` | A connector that brings things into the space on its own, such as a chat app or a mailbox, and what the person chose for it: JSON, as below | Not connected |
 
 - The **name** of a space stays in `manifest.json` (section 2), so a list of spaces can be shown
@@ -1377,7 +1537,9 @@ undoes change 42 and was made by Ada.
   canvas node with its positions and groups, and its folder in `sync/` (21.6); its embedding
   chunks and `loro_docs` row go with the node.
 - **No compaction in this version.** Later versions may define how old versions are compacted;
-  until then a space keeps every version of every node.
+  until then a writer keeps every version of every node. A reader MUST NOT take a gap for damage:
+  numbers missing in `history.seq`, a node whose first version is not its creation, or a change with
+  no version. It shows what there is, and refuses only to restore or undo what is not there.
 
 ### 17.8 Moving a project to another space
 
@@ -1868,6 +2030,9 @@ named by the hash of their content, and are linked from the nodes that use them.
   hash differs from its name. A blob whose file is missing (for example, not synced yet) is shown
   as missing, not as an error.
 - Readers MUST ignore files in `blobs/` that do not follow this layout.
+- **Size.** The format has no largest file. A writer MAY refuse to attach one above a size it chooses
+  (Knode: 100 MB). A reader MUST open, show and keep a space with larger ones, and MAY decline to show
+  the content of one.
 
 ### 20.2 blobs
 
@@ -2114,7 +2279,7 @@ are rewritten, in a migration.
 
 ## Appendix: the schema
 
-Schema version 6: migrations 1 to 6, in order, exactly as written here.
+Schema version 7: migrations 1 to 7, in order, exactly as written here.
 
 Migration 1:
 
@@ -2702,4 +2867,12 @@ CREATE INDEX sync_held_due ON sync_held (n) WHERE due = 1;
 CREATE TABLE sync_blobs (
     hash TEXT PRIMARY KEY NOT NULL
 ) STRICT, WITHOUT ROWID;
+```
+
+Migration 7:
+
+```sql
+-- Schema version 7: titles are compared in Unicode NFC, so an e with an accent is the same letter
+-- however it was typed. SQL cannot do it: the program makes nodes.title_key again from the titles
+-- and, where a key or a path was not in NFC, reads again the links of every body.
 ```
