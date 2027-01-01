@@ -62,7 +62,7 @@ Any of these needs format 2, with a migration from 1.
 - sqlite-vec and its tables are outside the promise. They are derived data, and may be dropped and
   made again (19.4).
 - So are sync and its encryption: [sync-0.md](sync-0.md), the `sync_*` tables (5.10) and the settings
-  `capture.others` and `capture.folder.<id>`. A reader keeps them and does not read them.
+  `capture.others`, `capture.folder.<id>` and `capture.since`. A reader keeps them and does not read them.
 
 ## 2. Migration from every 0.x version
 

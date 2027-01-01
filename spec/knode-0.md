@@ -362,7 +362,7 @@ session, is fast in any space.
 **Keys** are lower-case ASCII letters, digits, `_`, `.` and `-`, starting with a letter, at most
 64 characters. Dotted prefixes group keys by what they describe. **Values** are text; a
 timestamp is written as RFC 3339 in UTC with milliseconds, such as `2026-10-20T09:30:00.000Z`,
-so values of one key sort by time.
+so values of one key sort by time, unless 5.11 gives the key another form.
 
 **Keys of other programs.** A program that keeps data of its own in a space names its keys
 `x.<program>.<name>`, such as `x.gardener.water-every`, both here and in `settings` (15.1). This
@@ -473,11 +473,11 @@ A `person` has its address, in lower case, in `person.email`.
 
 | Key | Value |
 |---|---|
-| `event.key` | The external id, and `@<start>` for one occurrence of a recurring event. Required |
+| `event.key` | The external id, and `@` with the start its series gives it, Unix milliseconds, for one occurrence of a recurring event. Required |
 | `event.external_id` | The id the calendar gives the event, shared by its occurrences |
 | `event.title`, `event.location`, `event.call_link` | Its title, where it is and the link to its call |
 | `event.calendar`, `event.calendar_id` | The name of its calendar, and its id on the device that read it |
-| `event.start`, `event.end` | When it starts and ends |
+| `event.start`, `event.end` | When it starts and ends, Unix milliseconds. Required |
 | `event.day` | The local day it starts, `YYYY-MM-DD` |
 | `event.all_day`, `event.recurring` | `true` or `false` |
 | `event.status` | `confirmed`, `tentative`, `cancelled` or `removed` |
@@ -539,8 +539,8 @@ A `person` has its address, in lower case, in `person.email`.
 | `claude-code.type`, `claude-code.description` | The `type` and `description` of a memory of Claude Code |
 
 **What only its writer needs.** Every other key that starts with `chat.`, `mail.`, `person.`,
-`event.`, `recording.`, `photo.`, `reading.`, `import.`, `notion.`, `claude-ai.`, `claude-code.` or
-`onboarding.` belongs to the importer that writes it: where it stopped, or what it wrote last time.
+`event.`, `recording.`, `photo.`, `photos_library.`, `reading.`, `import.`, `notion.`, `slack.`,
+`claude-ai.`, `claude-code.`, `markdown.` or `onboarding.` belongs to the importer that writes it: where it stopped, or what it wrote last time.
 Another program MUST keep it, and MUST NOT write it or rely on what it means. Its meaning may change
 in any version.
 
@@ -575,10 +575,12 @@ format: HTML is ignored by plain-text extraction, and a bare URL is plain text.
 - `[[` and `]]` are read after the blocks of the page are known, and code spans before them, as
   CommonMark does with links. So a link never crosses from one block to another.
 - A link ends at the first `]]` after its `[[`. Everything of the destination is text: in `[[a **b**]]`
-  it is `a **b**`, and `[[a]b]]` is a link to `a]b`. When there is another `[[` before the `]]`, the
+  it is `a **b**`, and `[[a]b]]` is a link to `a]b`. But a Markdown link goes first: `[[a [b](c) d]]`
+  is none, and nor is `[[a\]]`, whose bracket is escaped. When there is another `[[` before the `]]`, the
   innermost is the link: `[[ [[a]] ]]` links only to `a`.
 - A label may have Markdown, which is shown as such and is not part of the text of the label. A
-  second `|` belongs to the label. A label equal to the destination is as if there were none.
+  second `|` belongs to the label. A writer MUST NOT leave the label empty, as in `[[a|]]`, which
+  readers may take in different ways. A label equal to the destination is as if there were none.
 - `\[[a]]` and `[\[a]]` are text. A `\` right before the `|`, which a cell of a table needs, is not
   part of the destination: `[[Plan\|the plan]]` links to `Plan`.
 - `[[a]](b)` is a link to `a` and the text `(b)`. A link inside the text of a Markdown link makes the
@@ -619,7 +621,8 @@ write it. It is stored in `nodes.title_key`. Before schema version 7 it was not 
 A destination resolves to:
 
 1. the node whose id it is, if it is a ULID of an existing node; else
-2. the oldest node (lowest `seq`) whose `title_key` equals the destination's key; else
+2. the oldest node (lowest `seq`; in a space that syncs, lowest `created_at` and then `id`, which
+   every device agrees on: [sync-0.md](sync-0.md)) whose `title_key` equals the destination's key; else
 3. when the destination has a `#`, the oldest node whose `title_key` equals the key of the
    part before the first `#` (titles may themselves contain `#`, so the whole destination is
    tried first);
@@ -977,7 +980,8 @@ node, and truncate the journal (`PRAGMA wal_checkpoint(TRUNCATE)`). In a space w
 it SHOULD also run `VACUUM` between the two, and remove the row only when all of it worked. Whatever
 its value, the row says that something is still to be cleared.
 
-**Moving to schema version 7.** Migration 7 has no SQL of its own. In its transaction, a program:
+**Moving to schema version 7.** The SQL of migration 7 takes out of `unresolved_links` what was never
+a link that waits. Then, in the same transaction, a program:
 
 1. Makes `title_key` of every node again from its `title`, and `target_key` of every row of
    `unresolved_links` from its `target` (7.2). Two rows of a node that get the same key become one.
@@ -988,6 +992,9 @@ its value, the row says that something is still to be cleared.
 A new link takes the time and the provenance of the last change of the node it is in. No change is
 recorded: keys and `mentions` links are derived from titles and bodies, which stay as they were. In
 most spaces nothing but the version is different.
+
+A program of an older version that had the space open goes on writing keys as before. So when a space
+at version 7 is opened and a `title_key` is not in NFC, a writer SHOULD do the three steps again.
 
 When a space is opened:
 
@@ -1051,6 +1058,8 @@ and `embedding.model` (19.2):
 | `storage.warn_at` | The size of the space, in bytes, past which a writer warns before it adds more; `0` never warns | The writer decides (Knode: 10 GB) |
 | `calendar.options` | What is kept of calendars: JSON, `{"days_back": 30, "days_ahead": 14, "attendee_emails": false}` | The writer decides |
 | `capture.others`, `capture.folder.<id>` | On this device, whether conversations are captured into a space other people have. They never leave the device, and another program keeps them as they are | Nobody else has the space |
+| `capture.since` | On this device too: since when conversations are captured | Every conversation is |
+| `markdown.import.paths`, `reading.readwise.synced` | What an importer keeps to go on where it stopped. Only that importer writes them | It starts from the beginning |
 | `media.discarded.<id>` | The files of a node the person chose not to keep (20.6) | None |
 | `x.<program>.<name>` | Anything a program keeps for itself (5.9) | The program decides |
 | `source.<id>` | A connector that brings things into the space on its own, such as a chat app or a mailbox, and what the person chose for it: JSON, as below | Not connected |
@@ -1088,8 +1097,8 @@ For example, `source.whatsapp-mac`:
 
 - A value a reader does not understand means that the source is off, and is kept as it is. Fields a
   reader does not know do not make the value unreadable.
-- How far a connector has read, when it last ran and its errors belong to a machine: they MUST NOT be
-  stored in the space. Neither are passwords, tokens or keys.
+- How far a connector of `source.<id>` has read, when it last ran and its errors belong to a machine:
+  they MUST NOT be stored in its value. Neither are passwords, tokens or keys.
 
 ### 15.2 folders
 
@@ -2873,6 +2882,11 @@ Migration 7:
 
 ```sql
 -- Schema version 7: titles are compared in Unicode NFC, so an e with an accent is the same letter
--- however it was typed. SQL cannot do it: the program makes nodes.title_key again from the titles
--- and, where a key or a path was not in NFC, reads again the links of every body.
+-- however it was typed. SQL cannot do it: after this, the program makes nodes.title_key again from
+-- the titles and, where a key or a path was not in NFC, reads again the links of every body.
+
+-- What is no link that waits: [[ ]], and the name of a file of the node, written in a table.
+DELETE FROM unresolved_links WHERE target_key = '' OR EXISTS (
+    SELECT 1 FROM attachments a WHERE a.node_id = source_id AND a.name = target
+);
 ```
