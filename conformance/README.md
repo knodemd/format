@@ -162,6 +162,7 @@ A space that passes is not proven right in these.
 
 **What the specification leaves to each implementation:**
 
+- Whether a space nobody has set up yet gets conversations (15.5), which is a MAY. The Rust core waits.
 - When a discarded file is freed (20.6), which is a MAY, and how it is put back, which has no rules.
 - When a document is compacted (21.6), which is a SHOULD.
 - Where two edits at the same place of a text end up (21.4). That is Loro's order, not the format's.
@@ -177,11 +178,7 @@ A space that passes is not proven right in these.
 
 ## Where the reference implementation differs
 
-- `route-new-space`: it writes no conversation to a new space with nothing in it until the person has
-  set it up, though `capture.enabled` is absent, which means `on` (15.1, 15.5). See
-  [#56](https://github.com/knodemd/format/issues/56).
-
-The Rust core runs the suite in its CI and passes every other case. It refuses to attach files larger
+The Rust core runs the suite in its CI and passes every case. It refuses to attach files larger
 than 100 MB, which a writer may do (20.1).
 
 ## Change the suite

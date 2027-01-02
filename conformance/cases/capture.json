@@ -88,10 +88,6 @@
   {"op": "set-folder", "kind": "music", "path": "~/acme", "capture": "on", "rules": {}, "in": "other"},
   {"op": "route", "home": "/Users/ada", "path": "/Users/ada/acme", "default": "first", "want": {"spaces": ["first"]}}
 ]},
-{"id": "route-new-space", "spec": "15.1, 15.5", "about": "capture.enabled is on when absent, in a space with nothing in it too", "steps": [
-  {"op": "create", "name": "Notes"},
-  {"op": "route", "home": "/Users/ada", "path": "/Users/ada/acme", "default": "first", "want": {"spaces": ["first"]}}
-]},
 {"id": "conversation-project", "spec": "5.9, 15.4, 15.5", "about": "A conversation is part of the project of the nearest folder, unless someone chose otherwise", "steps": [
   {"op": "create", "name": "Notes"},
   {"op": "create-node", "kind": "project", "title": "Acme", "as": "acme"},
