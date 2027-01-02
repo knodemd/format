@@ -10,6 +10,7 @@ to make an adapter for another implementation.
 
 import hashlib
 import json
+import posixpath
 import re
 import sqlite3
 import sys
@@ -41,6 +42,21 @@ def path_keys(path):
     return [start + end + md for end in ends for start in ("", "/", "./") for md in ("", ".md")]
 
 
+def pattern_regex(pattern):
+    """A pattern of a folder's rules (15.4)."""
+    found = ""
+    parts = pattern.split("/")
+    for n, part in enumerate(parts):
+        last = n == len(parts) - 1
+        if part == "**":
+            # Any number of folders, none included: at the end, the slash before them goes too.
+            found = found.removesuffix("/") + "(/.*)?" if last and n else found + "(.*/)?"
+        else:
+            found += "".join({"*": "[^/]*", "?": "[^/]"}.get(c, re.escape(c)) for c in part)
+            found += "" if last else "/"
+    return re.compile(found, re.S)
+
+
 class Refused(Exception):
     """Its text is the code of the error."""
 
@@ -48,7 +64,20 @@ class Refused(Exception):
 class Reader:
     db = None
 
-    def open(self, path, **_):
+    def record_path(self, home, path, **_):
+        """How a path is recorded (15.3). No space is open."""
+        path = unicodedata.normalize("NFC", posixpath.normpath(path))
+        if path == home:
+            return {"path": "~"}
+        return {"path": "~" + path[len(home) :] if path.startswith(home + "/") else path}
+
+    def matches(self, pattern, paths, **_):
+        regex = pattern_regex(pattern)
+        return {"matches": [path for path in paths if regex.fullmatch(path)]}
+
+    def open(self, path, **more):
+        if "in" in more:
+            raise Refused("unsupported")  # One space at a time.
         package = Path(path)
         if not (package / "manifest.json").is_file() or not (package / "knode.db").is_file():
             raise Refused("not-a-space")

@@ -400,7 +400,7 @@ keys, under `markdown.`, for what a file has that the node does not:
 | Key | Value |
 |---|---|
 | `markdown.path` | The file the node was last imported from, relative to the folder, with `/` between folders, such as `Projects/Plan.md`. An export writes the node to the same path while its title still fits the file name |
-| `markdown.style` | `vault` for a node imported from a file whose frontmatter Knode did not write. Such a node is exported with that frontmatter, as it was |
+| `markdown.style` | `vault` for a node imported from a file whose frontmatter Knode did not write. Such a node is exported with that frontmatter, as it was. An exporter MAY add one `id` line with the id of the node, when it has none, so that the file finds its node again |
 | `markdown.frontmatter` | The frontmatter entries of the file Knode does not read, exactly as written, to be written back on export |
 
 Earlier versions of Knode could not keep the ids of imported nodes (12) and kept the file's
@@ -1204,6 +1204,11 @@ implementation knows (for Knode Service, its list of spaces):
    implementation (for Knode, `default_space` in its configuration). In both cases only if that
    space's `capture.enabled` is `on`.
 
+An implementation MAY also wait before it stores conversations in a new space, so that nothing is
+captured before the person had a say: one where `capture.enabled` is absent and that has no folder
+and no node. Once the space has any of these, or the person has set it up, the rules above hold
+again. Other programs need not know that it waits.
+
 Within a space, a conversation held in a `project` folder is part of the project that folder holds
 the files of (5.3): the writer makes a `part-of` link from the conversation to the project of the
 most specific `project` folder of that space that matches. A writer MAY make it later, such as
@@ -1607,7 +1612,7 @@ target does not define are copied too. Links waiting for a moved node's title or
 A `mentions` link from a moved node becomes an `unresolved_links` row for the target as the author
 wrote it (a title, an id or a path), never for a title the body does not have: the text stays as
 written, and links again when the target has that node.
-Every other kind is removed, and listed in `crossing`.
+Every other kind is removed. `crossing` lists all of them, the `mentions` links too.
 
 **In the source**, every moved node is deleted as in 7.5, as part of the move: its `history` gets a
 `delete` row and its links other than `mentions` get `delete` rows in `link_history`, so the
